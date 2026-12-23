@@ -112,7 +112,7 @@ class IntegerRing extends Ring {
   toSmall(x) {
     const sp = F.M._malloc(4);
     try {
-      return F.raw('fmpz_get_si_checked', x.ptr, sp) ? F.M.HEAP32[sp >> 2] : null;
+      return F.raw('fmpz_get_si_checked', x.ptr, sp) ? F.M.HEAP32[sp >>> 2] : null;
     } finally {
       F.M._free(sp);
     }
@@ -379,7 +379,7 @@ export class MPolyRing extends Ring {
       const out = [];
       for (let i = 0; i < n; i++) {
         if (!F.raw(`term_exp_${this.tag}`, p.ptr, i, buf, this.ctx)) fail('expoente grande demais');
-        const e = Array.from(F.M.HEAPU32.subarray(buf >> 2, (buf >> 2) + k));
+        const e = Array.from(F.M.HEAPU32.subarray(buf >>> 2, (buf >>> 2) + k));
         out.push({ c: this.base.wrap(F.raw(`term_coeff_${this.tag}`, p.ptr, i, this.ctx)), e });
       }
       return out;
@@ -394,7 +394,7 @@ export class MPolyRing extends Ring {
     const buf = F.M._malloc(4 * Math.max(1, k));
     try {
       for (const { c, e } of terms) {
-        for (let i = 0; i < k; i++) F.M.HEAPU32[(buf >> 2) + i] = e[i];
+        for (let i = 0; i < k; i++) F.M.HEAPU32[(buf >>> 2) + i] = e[i];
         F.raw(`push_${this.tag}`, p.ptr, coerce(c, this.base).ptr, buf, this.ctx);
       }
       F.raw(`finish_${this.tag}`, p.ptr, this.ctx);
@@ -744,7 +744,7 @@ export function mdivrem(a, bs) {
   const arr = F.M._malloc(4 * Math.max(1, n));
   try {
     const ys = bs.map((b) => coerce(b, R));
-    ys.forEach((y, i) => { F.M.HEAPU32[(arr >> 2) + i] = y.ptr; });
+    ys.forEach((y, i) => { F.M.HEAPU32[(arr >>> 2) + i] = y.ptr; });
     const v = F.vec(F.raw(`divrem_ideal_${R.tag}`, coerce(a, R).ptr, arr, n, R.ctx)).map((p) => R.wrap(p));
     return [v.slice(1), v[0]];
   } finally {

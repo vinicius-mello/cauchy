@@ -880,8 +880,8 @@ export function makeGlobals() {
     const F = flint();
     const pa = F.M._malloc(4 * Math.max(1, A.length)), pb = F.M._malloc(4 * Math.max(1, B.length));
     try {
-      A.forEach((x, i) => { F.M.HEAPU32[(pa >> 2) + i] = x.ptr; });
-      B.forEach((x, i) => { F.M.HEAPU32[(pb >> 2) + i] = x.ptr; });
+      A.forEach((x, i) => { F.M.HEAPU32[(pa >>> 2) + i] = x.ptr; });
+      B.forEach((x, i) => { F.M.HEAPU32[(pb >>> 2) + i] = x.ptr; });
       const r = CC.wrap(F.raw('acb_pfq', pa, A.length, pb, B.length, cc(z).ptr, kw.regularized === true ? 1 : 0, F.prec));
       return realish(r, [...iterable(as), ...iterable(bs), z]);
     } finally {
@@ -2851,7 +2851,7 @@ function evalMPoly(p, vals) {
         const cs = vals.map((v) => coerce(v, B));
         const arr = F.M._malloc(4 * cs.length);
         try {
-          cs.forEach((c, i) => { F.M.HEAPU32[(arr >> 2) + i] = c.ptr; });
+          cs.forEach((c, i) => { F.M.HEAPU32[(arr >>> 2) + i] = c.ptr; });
           return B.wrap(F.raw(`eval_${S.tag}`, q.ptr, arr, S.ctx));
         } finally {
           F.M._free(arr);

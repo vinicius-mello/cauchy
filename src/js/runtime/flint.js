@@ -105,7 +105,7 @@ export class Flint {
 
   // Lê um vetor [len, x0, ...] devolvido pela ponte e o libera.
   vec(p) {
-    const base = p >> 2;
+    const base = p >>> 2;
     const n = this.M.HEAP32[base];
     const out = [];
     for (let i = 0; i < n; i++) out.push(this.M.HEAPU32[base + 1 + i]);
