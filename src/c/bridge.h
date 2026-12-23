@@ -123,5 +123,6 @@ void h_nf_poly_evaluate(nf_elem_t r, const gr_poly_t p, const nf_elem_t x, const
 void h_nf_poly_resultant(nf_elem_t r, const gr_poly_t a, const gr_poly_t b, const void *ctx);
 int h_nf_poly_equal(const gr_poly_t a, const gr_poly_t b, const void *ctx);
 slong h_nf_poly_degree(const gr_poly_t a, const void *ctx);
+void h_nf_poly_norm(fmpq_poly_t N, const gr_poly_t h, slong s, const void *ctx);
 
 #endif

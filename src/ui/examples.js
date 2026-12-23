@@ -387,6 +387,10 @@ export const EXAMPLES = [
         pt: '# δ = ∏(rᵢ − rⱼ) só é fixado pelas permutações pares: δ está em K exatamente\n# quando G ⊂ Aₙ, e o polinômio de δ é x² − disc(p) ou x − δ\ndelta = rem(prod([rs[i] - rs[j] | i ← 1..len(rs), j ← i+1..len(rs)]), gw)\n(conjpoly(delta), disc(p, x))',
         en: '# δ = ∏(rᵢ − rⱼ) is fixed only by even permutations: δ lies in K exactly when\n# G ⊂ Aₙ, and the polynomial of δ is x² − disc(p) or x − δ\ndelta = rem(prod([rs[i] - rs[j] | i ← 1..len(rs), j ← i+1..len(rs)]), gw)\n(conjpoly(delta), disc(p, x))',
       },
+      {
+        pt: '# O Cauchy traz essas construções embutidas: splitfield (Essays 1.8–1.9), que\n# aqui fica escondido pela definição deste caderno, e galoisgroup (Essay 2.1),\n# com o corpo K = QQ[y] / (g); com perms = true, as permutações das raízes\ngaloisgroup(p, perms = true)',
+        en: '# Cauchy has these constructions built in: splitfield (Essays 1.8–1.9), hidden\n# here by this notebook\'s own definition, and galoisgroup (Essay 2.1), with the\n# field K = QQ[y] / (g); with perms = true, the permutations of the roots\ngaloisgroup(p, perms = true)',
+      },
     ],
   },
   {

@@ -648,3 +648,4 @@ nf_poly_equal              int            nf_poly nf_poly nfctx = h_nf_poly_equa
 nf_poly_degree             si             nf_poly nfctx         = h_nf_poly_degree
 nf_poly_make_monic         nf_poly        nf_poly nfctx         = h_nf_poly_make_monic
 nf_poly_set                nf_poly        nf_poly nfctx         = h_nf_poly_set
+nf_poly_norm               fmpq_poly      nf_poly si nfctx      = h_nf_poly_norm

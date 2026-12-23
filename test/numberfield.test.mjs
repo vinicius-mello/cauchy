@@ -86,3 +86,40 @@ test('factor(f, K) coincide com o algoritmo de Kronecker do Essay 1.5', () => {
     assert.equal(out.at(-1), 'true', `${f} mod ${g}: ${out.slice(-3)}`);
   }
 });
+
+// Corpo de decomposição (Essays 1.8–1.9) e grupo de Galois (Essay 2.1).
+test('splitfield: polinômios de decomposição de Edwards', () => {
+  assert.equal(last('splitfield(x^3 - 2)'), '(QQ[y] / (y^6 + 108), [1/18*y^4, -1/36*y^4 + 1/2*y, -1/36*y^4 - 1/2*y])');
+  assert.equal(last('splitfield(x^4 - x^2 - 1)[1]'), 'QQ[y] / (y^8 - 10*y^6 + 47*y^4 - 110*y^2 + 841)');
+  assert.equal(last('splitfield(x^4 - 2)[1]'), 'QQ[y] / (y^8 + 28*y^4 + 2500)');
+  assert.equal(last('splitfield(x^3 - 3*x - 1)[1]'), 'QQ[y] / (y^3 - 3*y - 1)');
+  // Já se decompõe sobre ℚ; f não mônico; outra variável.
+  assert.equal(last('splitfield(x^2 - 1)'), '(QQ[y] / (y), [1, -1])');
+  assert.equal(last('splitfield(2*x^2 - 1)'), '(QQ[y] / (y^2 - 2), [1/2*y, -1/2*y])');
+  assert.equal(last('splitfield(x^2 + 1, var = "i")[1]'), 'QQ[i] / (i^2 + 1)');
+  // As raízes decompõem f em K.
+  assert.equal(last('f = (x^3 - 2)*(x^2 + 1)', '(K, rs) = splitfield(f)', '(deg(K), K[x](f) == prod([x - r | r ← rs]))'), '(12, true)');
+});
+
+test('galoisgroup: ordens, ação nas raízes e estrutura de grupo', () => {
+  const cases = [['x^3 - 3*x - 1', 3], ['x^3 - 2', 6], ['x^4 + 1', 4], ['x^4 - 10*x^2 + 1', 4], ['x^5 - 1', 4],
+    ['x^4 - 2', 8], ['x^4 - x^2 - 1', 8], ['x^4 + 3*x^2 + 7*x + 4', 12], ['x^5 - 2', 20]];
+  for (const [f, n] of cases) {
+    const out = ev(`f = ${f}`, '(K, rs) = splitfield(f)', 'G = galoisgroup(f)', 'P = galoisgroup(f, perms = true)',
+      'g = modulus(K)',
+      // ρ são raízes de g, a identidade vem primeiro, e a composição fecha.
+      'ok1 = all(G, r → g(r) == 0) and G[1] == gen(K)',
+      'ok2 = all(G, a → all(G, b → indexof(G, lift(a)(b)) > 0))',
+      // A permutação de σ é a ação de σ nas raízes.
+      'ok3 = all(1..len(G), i → [lift(r)(G[i]) | r ← rs] == [rs[k] | k ← P[i]])',
+      '(len(G), deg(K), ok1, ok2, ok3)');
+    assert.equal(out.at(-1), `(${n}, ${n}, true, true, true)`, `${f}: ${out.slice(-5)}`);
+  }
+});
+
+test('galoisgroup: o discriminante e A₄ (Edwards 2.1)', () => {
+  // x⁴ + 3x² + 7x + 4: δ = ∏(rᵢ − rⱼ) é fixado por G, δ = ±133, disc = 133².
+  const out = ev('f = x^4 + 3*x^2 + 7*x + 4', '(K, rs) = splitfield(f)', 'G = galoisgroup(f)',
+    'd = prod([rs[i] - rs[j] | i ← 1..4, j ← i+1..4])', 'all(G, r → lift(d)(r) == d)', '(d^2 == disc(f, x), abs(lift(d)(0)))');
+  assert.deepEqual(out.slice(-2), ['true', '(true, 133)']);
+});

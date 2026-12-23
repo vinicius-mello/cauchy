@@ -515,3 +515,26 @@ EMSCRIPTEN_KEEPALIVE intptr_t *cy_factor_nf_poly(const gr_poly_t f, const void *
     return v;
 }
 
+
+/* Norma de h(x − s·y): Res_y(g(y), h(x − s·y)) ∈ QQ[x]. Para h mônico e g
+   mônico é o polinômio 𝓕(z, 1, s) de Edwards (Essays 1.5 e 1.8). */
+void h_nf_poly_norm(fmpq_poly_t N, const gr_poly_t h, slong s, const void *ctx)
+{
+    gr_ctx_struct *K = NFK(ctx);
+    const nf_struct *nf = NFNF(ctx);
+    gr_poly_t lin, sh;
+    nf_elem_t a;
+    gr_poly_init(lin, K);
+    gr_poly_init(sh, K);
+    nf_elem_init(a, nf);
+    nf_elem_gen(a, nf);
+    nf_elem_scalar_mul_si(a, a, -s, nf);
+    cy_gr_check(gr_poly_set_scalar(lin, a, K));
+    nf_elem_one(a, nf);
+    cy_gr_check(gr_poly_set_coeff_scalar(lin, 1, a, K));
+    cy_gr_check(gr_poly_compose(sh, h, lin, K));
+    nf_poly_norm(N, sh, ctx);
+    nf_elem_clear(a, nf);
+    gr_poly_clear(sh, K);
+    gr_poly_clear(lin, K);
+}

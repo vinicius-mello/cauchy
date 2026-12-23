@@ -115,6 +115,8 @@ const ERRORS = [
   'y = gen(QQ[y]); QQ[y] / (y^2 - 4)', 'y = gen(QQ[y]); QQ[y] / (y + 0*y - y)', '(x, y) = gens(QQ[x, y]); QQ[y] / (x^2 - 2)',
   'QQ / 3', '(x, y) = gens(QQ[x, y]); factor(x^2 - 2, QQ)', '(x, y, z) = gens(QQ[x, y, z]); factor(x*z - 2, QQ[y] / (y^2 - 2))',
   '(x, y) = gens(QQ[x, y]); gen(QQ[y] / (y^2 - 2)) + gen(QQ[y] / (y^2 - 3))', 'y = gen(QQ[y]); 1 / (0 * gen(QQ[y] / (y^2 - 2)))',
+  'splitfield(3)', 'y = gen(QQ[y]); splitfield(y^2 - 2)', 'x = gen(QQ[x]); splitfield(x^2 - 2, var = 3)',
+  'x = gen(GF(5)[x]); splitfield(x^2 - 2)',
   'handle(0, snap = -1)', 'handle("a")', 'handles([0, "a"])', 'rationalize(i)', 'rationalize("a")', 'handle(0, on = 3)',
 ];
 

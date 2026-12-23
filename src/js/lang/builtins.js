@@ -338,6 +338,104 @@ export function makeGlobals() {
     return factored(list, unit);
   };
 
+  // ------------------------------------- corpo de decomposição e grupo de Galois
+  // p ∈ QQ[v] (grau n) mônico com coeficientes inteiros, trocando v por v/d:
+  // dⁿ·p(v/d)/lc, com d o mmc dos denominadores (como no Teorema Fundamental).
+  const monicIntegral = (p) => {
+    const P = p.ring;
+    const n = P.degree(p);
+    const cs = P.coeffs(p).map((c) => div(c, P.coeff(p, n)));
+    const d = cs.reduce((a, c) => ZZ.op('fmpz_lcm', a, QQ.den(c)), int(1));
+    return P.fromCoeffs(cs.map((c, i) => mul(c, pow(d, int(n - i)))));
+  };
+  const isIrred = (p) => {
+    if (!bool(p.ring.op('fmpq_poly_is_squarefree', p))) return false;
+    const f = polyFactor(p);
+    return f.length === 1 && toInt(f[0].items[1]) === 1;
+  };
+  const fieldOf = (g) => NumberFieldOf(g, g.ring.v, showText(g));
+  // f ∈ QQ[x] (ou ZZ[x], ou QQ[x, y, …] numa só variável) como elemento de QQ[x].
+  const ratPoly = (f, name) => {
+    f = poly(elem(f), 'f');
+    if (f.ring.base !== ZZ && f.ring.base !== QQ) fail(`${name} requer polinômio sobre ZZ ou QQ`);
+    if (f.ring.degree(f) < 1) fail(`${name}: f deve ter grau ≥ 1`);
+    return coerce(f, Poly(QQ, f.ring.v));
+  };
+  // Corpo de decomposição (Edwards, Essays 1.8–1.9): de ℚ, adjunta a cada passo
+  // uma raiz de um fator φ não linear de f, com o novo g = Res_y(g, φ(z − a·y))
+  // (o 𝓕(z, 1, a) de Edwards) para o menor a ≥ 1 que o torne irredutível.
+  // Devolve [K, raízes de f em K, fatores irredutíveis de f sobre ℚ].
+  const splitData = (f, v) => {
+    const fq = ratPoly(f, 'splitfield');
+    if (fq.ring.v === v) fail(`splitfield: a variável de f não pode ser ${v} (use var = "...")`);
+    const P = Poly(QQ, v);
+    const qfacs = polyFactor(fq).map((t) => t.items[0]);
+    const first = qfacs.find((q) => q.ring.degree(q) > 1);
+    let K = fieldOf(first ? monicIntegral(P.fromCoeffs(first.ring.coeffs(first))) : P.gen());
+    for (;;) {
+      const fac = polyFactor(coerce(fq, Poly(K, fq.ring.v))).map((t) => t.items[0]);
+      const phi = fac.find((q) => q.ring.degree(q) > 1);
+      if (!phi) return [K, fac.map((q) => neg(q.ring.coeff(q, 0))), qfacs];
+      const n = phi.ring.degree(phi) * K.n;
+      let g = null;
+      for (let a = 1; a < n * n && !g; a++) {
+        const N = P.wrap(flint().raw('nf_poly_norm', phi.ptr, a, K.ctx));
+        if (isIrred(N)) g = N;
+      }
+      if (!g) fail('splitfield: nenhum a < n² dá norma irredutível');
+      K = fieldOf(monicIntegral(g));
+    }
+  };
+  const varOpt = (kw) => {
+    const v = kw.var ?? 'y';
+    if (typeof v !== 'string') fail('var deve ser um nome de variável, como "y"');
+    return v;
+  };
+  def('splitfield', null, ([f], kw) => {
+    const [K, rs] = splitData(f, varOpt(kw));
+    return new Tuple([K, rs]);
+  }, 'splitfield(f, var="y") = (K, raízes): corpo de decomposição K = QQ[y] / (g) de f, com g mínimo, e as raízes de f em K');
+  // Grupo de Galois pelo atalho das permutações: y = Σ cₖ·rₖ (as raízes geram K),
+  // e cada automorfismo leva y em Σ cₖ·r_π(k), com π permutando as raízes de cada
+  // fator irredutível de f sobre ℚ; os candidatos que são raízes de g são os
+  // automorfismos (Edwards 2.1: há exatamente deg g deles).
+  def('galoisgroup', null, ([f], kw) => {
+    const [K, rs, qfacs] = splitData(f, varOpt(kw));
+    const m = rs.length;
+    const y = K.gen();
+    const g = K.modulus();
+    const coeffAt = (r, j) => { const p = K.toPoly(r); return j < p.ring.len(p) ? p.ring.coeff(p, j) : QQ.zero(); };
+    const A = Mat(QQ).fromRows(Array.from({ length: K.n }, (_, j) => [...rs.map((r) => coeffAt(r, j)), neg(coeffAt(y, j))]));
+    const v = env.lookup('nullspace').impl([A]).find((u) => !isZero(u[m]));
+    if (!v) fail('galoisgroup: as raízes não geram o corpo (erro interno)');
+    const c = v.slice(0, m).map((x) => div(x, v[m]));
+    const block = rs.map((r) => qfacs.findIndex((q) => isZero(evalPoly(q, r))));
+    const sigmas = [];
+    const pi = new Array(m);
+    const used = new Array(m).fill(false);
+    const search = (k) => {
+      if (sigmas.length === K.n) return;
+      if (k === m) {
+        let s = K.zero();
+        for (let i = 0; i < m; i++) if (!isZero(c[i])) s = add(s, mul(c[i], rs[pi[i]]));
+        if (isZero(evalPoly(g, s)) && !sigmas.some((t) => equal(t, s))) sigmas.push(s);
+        return;
+      }
+      for (let j = 0; j < m; j++) {
+        if (used[j] || block[j] !== block[k]) continue;
+        used[j] = true;
+        pi[k] = j;
+        search(k + 1);
+        used[j] = false;
+      }
+    };
+    search(0);
+    if (sigmas.length !== K.n) fail(`galoisgroup: encontrei ${sigmas.length} automorfismos, esperava ${K.n} (erro interno)`);
+    if (!kw.perms) return sigmas;
+    const lifted = rs.map((r) => K.toPoly(r));
+    return sigmas.map((s) => lifted.map((p) => int(rs.findIndex((r) => equal(r, evalPoly(p, s))) + 1)));
+  }, 'galoisgroup(f, var="y", perms=false): automorfismos y ↦ ρ(y) do corpo de decomposição K de f (com perms = true, as permutações das raízes de splitfield(f))');
+
   def('isprime', 1, ([n]) => vec((n) => bool(ZZ.op('fmpz_is_prime', zz(n))))(n), 'isprime(n): primalidade (provada)');
   def('isprobprime', 1, ([n]) => bool(ZZ.op('fmpz_is_probabprime', zz(n))), 'isprobprime(n): teste BPSW');
   def('nextprime', 1, ([n]) => ZZ.op('fmpz_nextprime', zz(n), 1), 'nextprime(n): menor primo > n');
