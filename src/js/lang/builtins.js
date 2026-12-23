@@ -391,15 +391,154 @@ export function makeGlobals() {
     if (typeof v !== 'string') fail('var deve ser um nome de variável, como "y"');
     return v;
   };
+  // Método numérico-simbólico (Lagrange e Galois; ver galnum.c): raízes em
+  // bolas, resolvente R = ∏ (z − V_σ) arredondada, g = fator de R que se anula em
+  // V_id, G = {σ : g(V_σ) = 0} e rⱼ = Hⱼ(y)/g′(y) com Hⱼ ∈ ℤ[z]. Tudo é
+  // certificado em K = QQ[v] / (g): as rⱼ são raízes distintas de f que geram K
+  // (y = Σ cₖ·rₖ), e os geradores de G são automorfismos (g(ρ) = 0) que geram um
+  // grupo de ordem deg g. Se a precisão não basta, dobra e recomeça.
+  const MAX_PERMS = 720;
+  const numericData = (f, v) => {
+    const F = flint();
+    const fq = ratPoly(f, 'splitfield');
+    if (fq.ring.v === v) fail(`splitfield: a variável de f não pode ser ${v} (use var = "...")`);
+    const Q = fq.ring;
+    // Parte livre de quadrados, mônica, e x ↦ x/d para coeficientes inteiros.
+    let h = Q.op('fmpq_poly_gcd', fq, Q.op('fmpq_poly_derivative', fq));
+    h = Q.op('fmpq_poly_div', fq, h);
+    const n = Q.degree(h);
+    const hc = Q.coeffs(h).map((a) => div(a, Q.coeff(h, n)));
+    const d = hc.reduce((a, b) => ZZ.op('fmpz_lcm', a, QQ.den(b)), int(1));
+    const Z = Poly(ZZ, Q.v);
+    const ft = Z.fromCoeffs(hc.map((a, i) => QQ.num(coerce(mul(a, pow(d, int(n - i))), QQ))));
+    const blocks = F.vec(F.raw('gal_blocks', ft.ptr));
+    let m = 1;
+    for (const b of blocks) for (let k = 2; k <= b; k++) m *= k;
+    if (m > MAX_PERMS) fail(`splitfield: ${m} permutações candidatas; o método numérico aceita até ${MAX_PERMS}`);
+    // Permutações que preservam os blocos (raízes de cada fator irredutível), a identidade primeiro.
+    const permsOf = (xs) => (xs.length <= 1 ? [xs] : xs.flatMap((a) => permsOf(xs.filter((u) => u !== a)).map((p) => [a, ...p])));
+    let S = [[]];
+    let off = 0;
+    for (const b of blocks) {
+      const ps = permsOf(Array.from({ length: b }, (_, k) => off + k));
+      S = S.flatMap((s) => ps.map((p) => [...s, ...p]));
+      off += b;
+    }
+    const M = F.M;
+    const withInts = (arr, fn) => {
+      const ptr = M._malloc(4 * Math.max(arr.length, 1));
+      M.HEAP32.set(arr, ptr >>> 2);
+      try { return fn(ptr); } finally { M._free(ptr); }
+    };
+    const P = Poly(QQ, v);
+    const rootBits = Math.max(...Z.coeffs(ft).map((a) => showText(a).replace('-', '').length * 3.33)) + 1;
+    for (let a = 2; ; a++) {
+      if (a > 64) fail('splitfield: o método numérico não convergiu (erro interno)');
+      const c = Array.from({ length: n }, (_, k) => a ** k);
+      // Precisão: bits de ∏ (1 + |V_σ|), mais folga para os Hⱼ; −1 se há V_σ repetidos.
+      const bound = withInts(S.flat(), (sp) => withInts(c, (cp) => F.raw('gal_bound', ft.ptr, sp, S.length, cp)));
+      if (bound < 0) continue;
+      let prec = bound + Math.ceil(2 * Math.log2(S.length + 1) + rootBits) + 64;
+      let squarefree = true;
+      for (let tries = 0; tries < 6; tries++, prec *= 2) {
+        const res = F.withPrec(prec, () => withInts(S.flat(), (sp) => withInts(c, (cp) => {
+          const rp = F.raw('gal_resolvent', ft.ptr, sp, S.length, cp, prec);
+          if (!rp) return null;
+          const R = Z.wrap(rp);
+          if (!bool(Z.op('fmpz_poly_is_squarefree', R))) return 'repeated';
+          // g: o fator de R que se anula em V_id (σ = identidade, índice 0).
+          let g = null;
+          let idx = null;
+          for (const t of polyFactor(R)) {
+            const q = t.items[0];
+            if (!F.raw('gal_vanishes', ft.ptr, sp, cp, q.ptr, prec)) continue;
+            if (g) return null; // mais de um fator contém V_id: falta precisão
+            g = q;
+          }
+          if (!g) return null;
+          idx = F.vec(F.raw('gal_select', ft.ptr, sp, S.length, cp, g.ptr, prec));
+          if (!idx.length || idx[0] !== 0) return null;
+          const G = idx.map((i) => S[i]);
+          const Hs = withInts(G.flat(), (gp) => F.vec(F.raw('gal_interp', ft.ptr, gp, G.length, cp, g.ptr, prec)));
+          if (!Hs.length) return null;
+          return { g, G, Hs: Hs.map((q) => Z.wrap(q)) };
+        })));
+        if (res === 'repeated') { squarefree = false; break; }
+        if (!res) continue;
+        // Parte exata. Hⱼ e D = g′ têm grau < deg g: são os próprios elementos de
+        // K. O certificado corre em ℤ[y], sem dividir por D: com r̃ⱼ = Hⱼ/D,
+        // f̃(r̃ⱼ)·Dⁿ = Σ aᵢ·Hⱼⁱ·Dⁿ⁻ⁱ, e y = Σ cₖ·r̃ₖ equivale a Σ cₖ·Hₖ = y·D.
+        const { g, G, Hs } = res;
+        const gq = P.fromCoeffs(Z.coeffs(g));
+        const K = fieldOf(gq);
+        const y = K.gen();
+        const el = (q) => K.coerce(P.fromCoeffs(Z.coeffs(q)));
+        const D = el(Z.op('fmpz_poly_derivative', g));
+        const He = Hs.map(el);
+        const homog = (cs, X, Dp) => {
+          // Σ cs[i]·Xⁱ·D^(N−i), N = len(cs) − 1, por Horner; Dp[k] = Dᵏ.
+          const N = cs.length - 1;
+          let e = K.coerce(cs[N]);
+          for (let i = N - 1; i >= 0; i--) e = add(mul(e, X), mul(cs[i], Dp[N - i]));
+          return e;
+        };
+        const powers = (N) => { const out = [K.one()]; for (let k = 1; k <= N; k++) out.push(mul(out[k - 1], D)); return out;};
+        const fc = Z.coeffs(ft);
+        const Dn = powers(n);
+        const distinct = He.every((r, i) => He.every((u, j) => j <= i || !equal(r, u)));
+        const comb = (p) => p.reduce((s, j, k) => add(s, mul(int(c[k]), He[j])), K.zero());
+        let ok = distinct && He.every((H) => isZero(homog(fc, H, Dn))) && equal(comb(S[0]), mul(y, D));
+        if (ok && G.length < S.length) {
+          // Geradores de G: automorfismos (g(ρ) = 0, com ρ = Σ cₖ·r̃_p(k)) que
+          // geram um grupo de ordem deg g = |Gal|.
+          const key = (p) => p.join(',');
+          const close = (H, gs) => {
+            const seen = new Map(H.map((p) => [key(p), p]));
+            for (let i = 0; i < seen.size; i++) {
+              const p = [...seen.values()][i];
+              for (const s of gs) { const q = s.map((j) => p[j]); if (!seen.has(key(q))) seen.set(key(q), q); }
+            }
+            return seen;
+          };
+          const gens = [];
+          let H = close([S[0]], []);
+          for (const p of G) if (!H.has(key(p))) { gens.push(p); H = close([...H.values()], gens); }
+          const inG = new Set(G.map(key));
+          const gc = Z.coeffs(g);
+          const DN = gens.length ? powers(gc.length - 1) : null;
+          ok = H.size === G.length && [...H.keys()].every((k) => inG.has(k)) && gens.every((p) => isZero(homog(gc, comb(p), DN)));
+        }
+        if (!ok) continue;
+        // Raízes de f em K (só quando pedidas: 1/D é caro em grau alto).
+        const roots = () => { const w = K.inv(D); return He.map((H) => div(mul(H, w), d)); };
+        const rhos = () => { const w = K.inv(D); return G.map((p) => mul(comb(p), w)); };
+        return { K, G, roots, rhos };
+      }
+      if (squarefree) fail('splitfield: o método numérico não convergiu (erro interno)');
+    }
+  };
+  const methodOpt = (kw) => {
+    const m = kw.method ?? 'kronecker';
+    if (m !== 'kronecker' && m !== 'numeric') fail('method deve ser "kronecker" ou "numeric"');
+    return m;
+  };
   def('splitfield', null, ([f], kw) => {
+    if (methodOpt(kw) === 'numeric') {
+      const { K, roots } = numericData(f, varOpt(kw));
+      return new Tuple([K, roots()]);
+    }
     const [K, rs] = splitData(f, varOpt(kw));
     return new Tuple([K, rs]);
-  }, 'splitfield(f, var="y") = (K, raízes): corpo de decomposição K = QQ[y] / (g) de f, com g mínimo, e as raízes de f em K');
+  }, 'splitfield(f, var="y", method="kronecker") = (K, raízes): corpo de decomposição K = QQ[y] / (g) de f e as raízes de f em K (method = "numeric": Lagrange e Galois, com certificado exato)');
   // Grupo de Galois pelo atalho das permutações: y = Σ cₖ·rₖ (as raízes geram K),
   // e cada automorfismo leva y em Σ cₖ·r_π(k), com π permutando as raízes de cada
   // fator irredutível de f sobre ℚ; os candidatos que são raízes de g são os
   // automorfismos (Edwards 2.1: há exatamente deg g deles).
   def('galoisgroup', null, ([f], kw) => {
+    if (methodOpt(kw) === 'numeric') {
+      const { G, rhos } = numericData(f, varOpt(kw));
+      return kw.perms ? G.map((p) => p.map((j) => int(j + 1))) : rhos();
+    }
     const [K, rs, qfacs] = splitData(f, varOpt(kw));
     const m = rs.length;
     const y = K.gen();
@@ -434,7 +573,7 @@ export function makeGlobals() {
     if (!kw.perms) return sigmas;
     const lifted = rs.map((r) => K.toPoly(r));
     return sigmas.map((s) => lifted.map((p) => int(rs.findIndex((r) => equal(r, evalPoly(p, s))) + 1)));
-  }, 'galoisgroup(f, var="y", perms=false): automorfismos y ↦ ρ(y) do corpo de decomposição K de f (com perms = true, as permutações das raízes de splitfield(f))');
+  }, 'galoisgroup(f, var="y", perms=false, method="kronecker"): automorfismos y ↦ ρ(y) do corpo de decomposição K de f (com perms = true, as permutações das raízes de splitfield(f))');
 
   def('isprime', 1, ([n]) => vec((n) => bool(ZZ.op('fmpz_is_prime', zz(n))))(n), 'isprime(n): primalidade (provada)');
   def('isprobprime', 1, ([n]) => bool(ZZ.op('fmpz_is_probabprime', zz(n))), 'isprobprime(n): teste BPSW');

@@ -123,3 +123,26 @@ test('galoisgroup: o discriminante e A₄ (Edwards 2.1)', () => {
     'd = prod([rs[i] - rs[j] | i ← 1..4, j ← i+1..4])', 'all(G, r → lift(d)(r) == d)', '(d^2 == disc(f, x), abs(lift(d)(0)))');
   assert.deepEqual(out.slice(-2), ['true', '(true, 133)']);
 });
+
+// Método numérico-simbólico (Lagrange e Galois), com certificado exato.
+test('splitfield e galoisgroup com method = "numeric"', () => {
+  const cases = [['x^3 - 3*x - 1', 3], ['x^3 - 2', 6], ['x^4 + 1', 4], ['x^4 - 10*x^2 + 1', 4], ['x^5 - 1', 4],
+    ['x^4 - 2', 8], ['x^4 - x^2 - 1', 8], ['x^4 + 3*x^2 + 7*x + 4', 12], ['x^5 - 2', 20], ['x^4 + x + 1', 24],
+    ['(x^3 - 2)*(x^2 + 1)', 12], ['(x^2 - 2)^2*(x - 1)', 2], ['2*x^2 - 1', 2], ['x - 3', 1]];
+  for (const [f, n] of cases) {
+    const out = ev('t = gen(QQ[t])', `f = ${f.replaceAll('x', 't')}`, '(K, rs) = splitfield(f, method = "numeric")', 'G = galoisgroup(f, method = "numeric")',
+      'P = galoisgroup(f, method = "numeric", perms = true)', 'g = modulus(K)',
+      'ok1 = all(rs, r → f(r) == 0) and len(unique(rs)) == len(rs) and len(rs) == deg(f) - deg(gcd(f, diff(f)))',
+      'ok2 = all(G, r → g(r) == 0) and G[1] == gen(K) and all(G, a → all(G, b → indexof(G, lift(a)(b)) > 0))',
+      'ok3 = all(1..len(G), i → [lift(r)(G[i]) | r ← rs] == [rs[k] | k ← P[i]])',
+      // A mesma ordem que o algoritmo de Kronecker.
+      '(len(G), deg(K), deg(splitfield(f)[1]), ok1, ok2, ok3)');
+    assert.equal(out.at(-1), `(${n}, ${n}, ${n}, true, true, true)`, `${f}: ${out.slice(-6)}`);
+  }
+});
+
+test('galoisgroup numérico do S₅ e de grupos pequenos em grau alto', () => {
+  assert.equal(last('len(galoisgroup(x^5 - x - 1, method = "numeric", perms = true))'), '120');
+  // x⁷ − 1: 720 permutações candidatas (blocos 1 e 6), grupo cíclico de ordem 6.
+  assert.equal(last('P = galoisgroup(x^7 - 1, method = "numeric", perms = true)', '(len(P), all(P, p → p[1] == 1))'), '(6, true)');
+});

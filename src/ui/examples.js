@@ -453,6 +453,10 @@ export const EXAMPLES = [
         pt: '# Uma raiz de x⁵ − x − 1 como polinômio de grau < 120 no elemento primitivo:\n# o resultado é exato, mas os coeficientes são enormes\nlen(str(r5[1]))',
         en: '# A root of x⁵ − x − 1 as a polynomial of degree < 120 in the primitive\n# element: the result is exact, but the coefficients are huge\nlen(str(r5[1]))',
       },
+      {
+        pt: '# O mesmo método está embutido: splitfield e galoisgroup com method = "numeric"\n# (a precisão é escolhida e dobrada automaticamente, e o certificado é conferido)\nlen(galoisgroup(f5, method = "numeric", perms = true))',
+        en: '# The same method is built in: splitfield and galoisgroup with method = "numeric"\n# (the precision is chosen and doubled automatically, and the certificate is checked)\nlen(galoisgroup(f5, method = "numeric", perms = true))',
+      },
     ],
   },
   {

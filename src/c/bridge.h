@@ -63,6 +63,7 @@ extern slong CY_PREC;
 
 void cy_error(const char *msg);
 intptr_t *cy_vec_new(slong len);
+void cy_vec_free(intptr_t *v);
 
 void *cy_new_fmpz(const void *ctx);
 void *cy_new_zmod(const void *ctx);
