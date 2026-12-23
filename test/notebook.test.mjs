@@ -306,6 +306,17 @@ test('notebooks de exemplo avaliam sem erros', async () => {
   }
 });
 
+test('cadernos dos livros avaliam sem erros', async () => {
+  const { LIVROS } = await import('../src/ui/livros.js');
+  for (const livro of LIVROS) {
+    for (const cad of livro.notebooks) {
+      const nb = new Notebook();
+      const res = nb.update(cad.cells.map((src, k) => ({ id: `l${k}`, src })));
+      for (const r of res) assert.equal(r.status, 'ok', `${cad.title}: ${r.error?.message}`);
+    }
+  }
+});
+
 test('transformações afins mantêm círculos e arcos exatos', () => {
   const nb = new Notebook();
   const [t, r, s, f, e, m] = nb.update([

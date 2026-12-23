@@ -7,6 +7,7 @@ import { mount3d } from './plot3d.js';
 import { highlight, symbolAt, KEYWORDS } from './highlight.js';
 import { typeChar, backspace, newline, wordBefore, identifiers, complete, callAt } from './editing.js';
 import { EXAMPLES, pick } from './examples.js';
+import { LIVROS } from './livros.js';
 import { t, setLang, getLang, detectLang, applyStatic, translateError, SYNTAX_CODE, SYNTAX_NOTES } from './i18n.js';
 import { REF, CATEGORIES, ALIASES, flintDocUrl } from './reference.js';
 
@@ -868,8 +869,12 @@ function applyLang(lang) {
   applyStatic();
   state.cells.forEach((c) => applyStatic(c.el));
   if (!state.title) $('#title').placeholder = t('untitled');
+  // Exemplos, e os cadernos dos livros (um grupo por livro, um caderno por capítulo).
   $('#examples').innerHTML = `<option value="">${esc(t('examples'))}</option>` +
-    EXAMPLES.map((e, i) => `<option value="${i}">${esc(pick(e.title, lang))}</option>`).join('');
+    EXAMPLES.map((e, i) => `<option value="${i}">${esc(pick(e.title, lang))}</option>`).join('') +
+    LIVROS.map((l, i) => `<optgroup label="${esc(pick(l.title, lang))}">` +
+      l.notebooks.map((nb, j) => `<option value="L${i}.${j}">${esc(pick(nb.title, lang))}</option>`).join('') +
+      '</optgroup>').join('');
   if (state.status) setStatus(...state.status);
   if (state.live !== undefined) $('#live').textContent = t('objects', state.live);
   buildReference();
@@ -1176,7 +1181,9 @@ async function main() {
   showThemeIcon();
   const examples = $('#examples');
   examples.onchange = () => {
-    const e = EXAMPLES[+examples.value];
+    const v = examples.value;
+    const m = v.match(/^L(\d+)\.(\d+)$/);
+    const e = m ? LIVROS[+m[1]]?.notebooks[+m[2]] : EXAMPLES[+v];
     examples.value = '';
     if (e) load(e);
   };
