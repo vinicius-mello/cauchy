@@ -43,6 +43,17 @@ function isCompound(d) {
   return false;
 }
 
+// Coeficiente monômio (elemento de corpo de números em K[x]): sinal para fora.
+function splitSign(c) {
+  if ((c.t === 'poly' || c.t === 'mpoly') && c.terms.length === 1) {
+    const [n, ic] = splitSign(c.terms[0].c);
+    return [n, { ...c, terms: [{ ...c.terms[0], c: ic }] }];
+  }
+  if (c.t === 'int' && c.s.startsWith('-')) return [true, { ...c, s: c.s.slice(1) }];
+  if (c.t === 'rat' && c.num.startsWith('-')) return [true, { ...c, num: c.num.slice(1) }];
+  return [false, c];
+}
+
 function paren(d, slots) {
   const h = r(d, slots, true);
   return isCompound(d) ? `<span class="paren">(</span>${h}<span class="paren">)</span>` : h;
@@ -88,7 +99,13 @@ function r(d, slots, inner) {
       d.terms.forEach(({ c, e, m }, k) => {
         let cd = c;
         let neg = false;
-        if (!isCompound(c)) {
+        const monomial = (c.t === 'poly' || c.t === 'mpoly') && c.terms.length === 1;
+        if (monomial) {
+          [neg, cd] = splitSign(c);
+          // Constante de K = QQ[y] / (g): o próprio número.
+          if ((cd.t === 'poly' && cd.terms[0].e === 0) || (cd.t === 'mpoly' && !cd.terms[0].m.length)) cd = cd.terms[0].c;
+        }
+        else if (!isCompound(c)) {
           if (c.t === 'int' && c.s.startsWith('-')) { neg = true; cd = { ...c, s: c.s.slice(1) }; }
           if (c.t === 'rat' && c.num.startsWith('-')) { neg = true; cd = { ...c, num: c.num.slice(1) }; }
           if (c.t === 'ball' && !c.rad && c.mid.startsWith('-')) { neg = true; cd = { ...c, mid: c.mid.slice(1) }; }
@@ -98,7 +115,7 @@ function r(d, slots, inner) {
         let term;
         if (!mon) term = r(cd, slots, true);
         else if (one) term = mon;
-        else term = paren(cd, slots) + '&#8202;' + mon;
+        else term = (monomial ? r(cd, slots, true) : paren(cd, slots)) + '&#8202;' + mon;
         if (k === 0) out += (neg ? '−' : '') + term;
         else out += `<span class="op">${neg ? '−' : '+'}</span>${term}`;
       });

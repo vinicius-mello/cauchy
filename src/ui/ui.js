@@ -743,9 +743,10 @@ const TYPE_NAMES = {
   str: 'string', int: 'int', fmpz_poly: 'ZZ[x]', fmpq_poly: 'QQ[x]', arb_poly: 'RR[x]', acb_poly: 'CC[x]',
   zmod_poly: 'Zmod(n)[x]', fq_poly: 'GF(q)[x]', fmpz_mat: 'Mat(ZZ)', fmpq_mat: 'Mat(QQ)', arb_mat: 'Mat(RR)',
   acb_mat: 'Mat(CC)', zmod_mat: 'Mat(Zmod(n))', fq_mat: 'Mat(GF(q))', modctx: 'R', fqctx: 'F',
+  nf: 'QQ[y] / (g)', nf_poly: 'K[x]', nfctx: 'K',
 };
 const FLINT_GROUPS = ['fmpz_poly', 'fmpq_poly', 'arb_poly', 'acb_poly', 'zmod_poly', 'fq_poly', 'fmpz_mat', 'fmpq_mat',
-  'arb_mat', 'acb_mat', 'zmod_mat', 'fq_mat', 'fmpz', 'fmpq', 'arb', 'acb', 'zmod', 'fq', 'n'];
+  'arb_mat', 'acb_mat', 'zmod_mat', 'fq_mat', 'nf_poly', 'fmpz', 'fmpq', 'arb', 'acb', 'zmod', 'fq', 'nf', 'n'];
 
 function refEntries() {
   const out = [...REF.values()];

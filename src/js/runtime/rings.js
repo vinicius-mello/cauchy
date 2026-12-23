@@ -241,7 +241,70 @@ export class FiniteField extends Ring {
   isField() { return true; }
 }
 
-const POLY_TAG = { fmpz: 'fmpz_poly', fmpq: 'fmpq_poly', arb: 'arb_poly', acb: 'acb_poly', zmod: 'zmod_poly', fq: 'fq_poly' };
+// Corpo de números K = QQ[v]/(g), g irredutível (nf_elem da FLINT). Os
+// elementos são representados por polinômios em v de grau < deg g; v é o nome
+// da variável de g, e a coerção de QQ[v] (e de QQ[x, v] para K[x]) reduz mod g.
+export class NumberField extends Ring {
+  constructor(g, v, gtext) {
+    super('nf', F.raw('nfctx_new', g.ptr));
+    this.v = v;
+    this.n = F.raw('nfctx_degree', this.ctx);
+    this.gtext = gtext;
+    this.name = `QQ[${v}] / (${gtext})`;
+  }
+  // QQ[v] e polinômios sobre ZZ/QQ cujas variáveis se reduzem a v.
+  accepts(S) {
+    if (S === this || S === ZZ || S === QQ) return true;
+    if (S instanceof PolyRing) return S.v === this.v && (S.base === ZZ || S.base === QQ);
+    // Em várias variáveis decide o elemento (qqPoly falha se usar outras).
+    if (S instanceof MPolyRing) return (S.base === ZZ || S.base === QQ) && S.vars.includes(this.v);
+    return false;
+  }
+  coerce(x) {
+    const S = x.ring;
+    if (S === this) return x;
+    if (S === ZZ) return this.op('nf_set_fmpz', x);
+    if (S === QQ) return this.op('nf_set_fmpq', x);
+    if (this.accepts(S)) return this.op('nf_from_poly', this.qqPoly(x));
+    return super.coerce(x);
+  }
+  // x (sobre ZZ/QQ, só na variável v) como elemento de QQ[v].
+  qqPoly(x) {
+    const P = Poly(QQ, this.v);
+    const S = x.ring;
+    if (S instanceof PolyRing) return S === P ? x : P.coerce(x);
+    const iv = S.index(this.v);
+    const cs = [];
+    for (const { c, e } of S.terms(x)) {
+      if (e.some((k, i) => k > 0 && i !== iv)) fail(`não é possível converter ${S} em ${this}: o polinômio usa variáveis além de ${this.v}`);
+      const k = e[iv];
+      while (cs.length <= k) cs.push(QQ.zero());
+      cs[k] = QQ.coerce(c);
+    }
+    return P.fromCoeffs(cs);
+  }
+  modulus() { return Poly(QQ, this.v).wrap(F.raw('nfctx_modulus', this.ctx)); }
+  toPoly(x) { return this.opTo(Poly(QQ, this.v), 'nf_to_poly', x); }
+  gen() { return this.op('nf_gen'); }
+  isZero(x) { return this.op('nf_is_zero', x) !== 0; }
+  div(a, b) { return this.op('nf_div', a, b); }
+  inv(a) {
+    if (this.isZero(a)) fail('divisão por zero');
+    return this.op('nf_inv', a);
+  }
+  // Matriz da multiplicação por a na base 1, v, ..., v^(n−1).
+  repMat(a) { return Mat(QQ).wrap(F.raw('nf_repmat', a.ptr, this.ctx)); }
+  isField() { return true; }
+}
+
+// K = QQ[v]/(g); g é um elemento de QQ[v] já verificado irredutível.
+export function NumberFieldOf(g, v, gtext) {
+  return intern(`nf:${v}:${gtext}`, () => new NumberField(g, v, gtext));
+}
+
+const nfOf = (R) => (R instanceof NumberField ? R : R instanceof PolyRing && R.base instanceof NumberField ? R.base : null);
+
+const POLY_TAG = { fmpz: 'fmpz_poly', fmpq: 'fmpq_poly', arb: 'arb_poly', acb: 'acb_poly', zmod: 'zmod_poly', fq: 'fq_poly', nf: 'nf_poly' };
 const MAT_TAG = { fmpz: 'fmpz_mat', fmpq: 'fmpq_mat', arb: 'arb_mat', acb: 'acb_mat', zmod: 'zmod_mat', fq: 'fq_mat' };
 
 export class PolyRing extends Ring {
@@ -256,13 +319,26 @@ export class PolyRing extends Ring {
 
   accepts(S) {
     if (S === this) return true;
+    if (this.base instanceof NumberField && this.nfAccepts(S)) return true;
     if (S instanceof PolyRing) return S.v === this.v && this.base.accepts(S.base);
     return this.base.accepts(S);
+  }
+
+  // K[x] aceita polinômios sobre ZZ/QQ em x e na variável de K.
+  nfAccepts(S) {
+    const K = this.base;
+    if (!(S instanceof PolyRing || S instanceof MPolyRing) || (S.base !== ZZ && S.base !== QQ)) return false;
+    // Em várias variáveis decide o elemento (fromNfTerms falha se usar outras).
+    if (S instanceof MPolyRing) return true;
+    return S.v === this.v || S.v === K.v;
   }
 
   coerce(x) {
     const S = x.ring;
     if (S === this) return x;
+    if (this.base instanceof NumberField && this.nfAccepts(S) && !(S instanceof PolyRing && S.v === this.v)) {
+      return this.fromNfTerms(x);
+    }
     if (S instanceof PolyRing) {
       if (S.v !== this.v) fail(`variáveis diferentes: ${S} e ${this}`);
       const special = POLY_CONV[`${S.tag}>${this.tag}`];
@@ -291,6 +367,28 @@ export class PolyRing extends Ring {
 
   gen() {
     return this.fromCoeffs([this.base.zero(), this.base.one()]);
+  }
+
+  // Polinômio sobre ZZ/QQ em x e v (variável de K) como elemento de K[x].
+  fromNfTerms(p) {
+    const K = this.base, S = p.ring;
+    const terms = S instanceof MPolyRing
+      ? S.terms(p).map(({ c, e }) => {
+        const ix = S.index(this.v), iv = S.index(K.v);
+        if (e.some((k, i) => k > 0 && i !== ix && i !== iv)) {
+          fail(`não é possível converter ${S} em ${this}: o polinômio usa variáveis além de ${this.v} e ${K.v}`);
+        }
+        return { c, ex: ix < 0 ? 0 : e[ix], ev: iv < 0 ? 0 : e[iv] };
+      })
+      : S.coeffs(p).map((c, i) => ({ c, ex: 0, ev: i }));
+    const cols = [];
+    for (const { c, ex, ev } of terms) {
+      cols[ex] ??= [];
+      while (cols[ex].length <= ev) cols[ex].push(QQ.zero());
+      cols[ex][ev] = QQ.coerce(c);
+    }
+    const P = Poly(QQ, K.v);
+    return this.fromCoeffs(Array.from(cols, (cs) => K.coerce(P.fromCoeffs(cs ?? []))));
   }
 
   scalarMul(p, c) {
@@ -607,6 +705,8 @@ const varsOf = (R) => (R instanceof MPolyRing ? R.vars : R instanceof PolyRing ?
 
 export function commonRing(A, B) {
   if (A === B) return A;
+  const K = nfOf(A) ?? nfOf(B);
+  if (K) return nfCommon(K, A, B);
   if (B.accepts(A)) return B;
   if (A.accepts(B)) return A;
   if (A instanceof MatSpace || B instanceof MatSpace) {
@@ -634,6 +734,25 @@ export function commonRing(A, B) {
   if (A instanceof FiniteField && B instanceof ZmodRing && ZZ.cmp(B.n, A.p) === 0) return A;
   if (B instanceof FiniteField && A instanceof ZmodRing && ZZ.cmp(A.n, B.p) === 0) return B;
   fail(`não há anel comum para ${A} e ${B}`);
+}
+
+// Anel comum quando um dos lados é K = QQ[v]/(g) ou K[x]: a variável v é a raiz
+// de g, as demais viram variáveis de polinômio sobre K (no máximo uma).
+function nfCommon(K, A, B) {
+  for (const R of [A, B]) {
+    const L = nfOf(R);
+    if (L && L !== K) fail(`corpos diferentes: ${L} e ${K}`);
+    const base = isPolyRing(R) ? R.base : R;
+    if (base !== K && base !== ZZ && base !== QQ) fail(`não há anel comum para ${A} e ${B}`);
+  }
+  const vars = [];
+  for (const R of [A, B]) {
+    const own = R instanceof PolyRing && R.base === K;
+    for (const u of varsOf(R)) if ((own || u !== K.v) && !vars.includes(u)) vars.push(u);
+  }
+  if (vars.length === 0) return K;
+  if (vars.length === 1) return Poly(K, vars[0]);
+  fail(`polinômios em várias variáveis sobre ${K} não são suportados`);
 }
 
 export function coerce(x, R) {
@@ -704,7 +823,7 @@ export function div(a, b) {
     if (QQ.isZero(y)) fail('divisão por zero');
     return QQ.op('fmpq_div', x, y);
   }
-  if (R === RR || R === CC || R instanceof ZmodRing || R instanceof FiniteField) {
+  if (R === RR || R === CC || R instanceof ZmodRing || R instanceof FiniteField || R instanceof NumberField) {
     if (R instanceof ZmodRing && ZZ.isZero(y)) fail('divisão por zero');
     return R.div ? R.div(x, y) : R.op(`${R.tag}_div`, x, y);
   }
@@ -805,6 +924,7 @@ export function inv(a) {
   if (R === CC) return CC.op('acb_div', CC.one(), a);
   if (R instanceof ZmodRing) return R.op('zmod_inv', a);
   if (R instanceof FiniteField) return R.div(R.one(), a);
+  if (R instanceof NumberField) return R.inv(a);
   if (R instanceof MatSpace) return matInv(a);
   if (R instanceof PolyRing && R.len(a) === 1) return R.fromCoeffs([inv(R.coeff(a, 0))]);
   if (R instanceof MPolyRing) {
@@ -857,6 +977,11 @@ export function pow(a, e) {
     if (A instanceof FiniteField) {
       if (neg) return A.op('fq_pow', inv(a), neg1(e));
       return A.op('fq_pow', a, e);
+    }
+    if (A instanceof NumberField) {
+      if (neg) return pow(A.inv(a), neg1(e));
+      if (n === null) fail('expoente grande demais');
+      return A.op('nf_pow', a, n);
     }
     if (A instanceof PolyRing) {
       if (neg) return pow(inv(a), neg1(e));

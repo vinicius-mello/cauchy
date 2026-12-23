@@ -1,0 +1,88 @@
+// Corpos de números K = QQ[y] / (g) e fatoração em K[x] (Kronecker–Trager),
+// conferidos com os exemplos de Edwards, Essays in Constructive Mathematics.
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { init, run, Notebook } from './harness.mjs';
+
+before(async () => {
+  await init();
+});
+
+// Avalia as células num caderno novo, depois de (x, y) = gens(QQ[x, y]).
+const ev = (...srcs) => run(new Notebook(), ['(x, y) = gens(QQ[x, y])', ...srcs]).slice(1);
+const last = (...srcs) => ev(...srcs).at(-1);
+
+test('aritmética em QQ[y] / (g)', () => {
+  assert.deepEqual(ev('K = QQ[y] / (y^2 - 3)', 'r = gen(K)', '1 / (1 + r)', '(r + 1/2)^5', 'r^-3', 'r^2 == 3', 'K(y^5 + 1)'), [
+    'QQ[y] / (y^2 - 3)', 'y', '1/2*y - 1/2', '269/16*y + 841/32', '1/9*y', 'true', '9*y + 1',
+  ]);
+  assert.equal(last('K = QQ[y] / (y^2 - 3)', 'a = 1 + gen(K)', '(minpoly(a), charpoly(a), norm(a), trace(a), deg(K), modulus(K))'),
+    '(x^2 - 2*x - 2, x^2 - 2*x - 2, -2, 2, 2, y^2 - 3)');
+  // g não mônico: a raiz de 2y² + 1 ao quadrado é −1/2.
+  assert.equal(last('gen(QQ[y] / (2*y^2 + 1))^2'), '-1/2');
+  assert.equal(last('(charpoly([1, 2; 3, 4], "t"), charpoly(1 + gen(QQ[y] / (y^2 - 3)), "t"))'), '(t^2 - 5*t - 2, t^2 - 2*t - 2)');
+  assert.equal(last('K = QQ[y] / (y^4 + 1)', '(minpoly(gen(K)^2, "t"), lift(gen(K)^6))'), '(t^2 + 1, -y^2)');
+});
+
+test('fatoração sobre o corpo de raízes: exemplos de Edwards (Essays 1.2, 1.5)', () => {
+  assert.equal(last('factor(x^2 - 2, QQ[y] / (y^2 - 3))'), '(x^2 - 2)');
+  assert.equal(last('factor(x^2 - 2, QQ[y] / (y^2 - 18))'), '(x - 1/3*y) * (x + 1/3*y)');
+  assert.equal(last('factor(x^3 - 2, QQ[y] / (y^3 - 2))'), '(x - y) * (x^2 + y*x + y^2)');
+  // Fórmula (1) do Essay 1.2.
+  assert.equal(last('factor(x^3 - 2, QQ[y] / (y^6 + 108))'),
+    '(x - 1/18*y^4) * (x + (1/36*y^4 - 1/2*y)) * (x + (1/36*y^4 + 1/2*y))');
+  // Essay 1.2: x⁴ − x² − 1 se decompõe módulo o polinômio de grau 8 de Edwards,
+  // com as raízes ±(7y⁷ + 220y⁵ − 1846y³ + 9003y)/18966 e
+  // ±(7y⁷ + 220y⁵ − 1846y³ − 9963y)/(2·18966).
+  const out = ev('K = QQ[y] / (y^8 - 10*y^6 + 47*y^4 - 110*y^2 + 841)', 'r = gen(K)',
+    'rs = roots(K[x](x^4 - x^2 - 1))',
+    'a = (7*r^7 + 220*r^5 - 1846*r^3 + 9003*r) / 18966', 'b = (7*r^7 + 220*r^5 - 1846*r^3 - 9963*r) / (2*18966)',
+    '(len(rs), sort([indexof(rs, s) | s ← [a, -a, b, -b]]))');
+  assert.equal(out.at(-1), '(4, [1, 2, 3, 4])');
+});
+
+test('multiplicidades e coeficientes no corpo', () => {
+  assert.equal(last('K = QQ[y] / (y^2 + 1)', 'factor(K[x](x^4 - 1))'), '(x + 1) * (x - 1) * (x + y) * (x - y)');
+  assert.equal(last('factor((x^2 + 1)^3 * (x - y)^2, QQ[y] / (y^2 + 1))'), '(x + y)^3 * (x - y)^5');
+  assert.equal(last('K = QQ[y] / (y^3 - 2)', 'factor(K[x](2*(x - y)^2 * (x^2 + y)))'), '2 * (x - y)^2 * (x^2 + y)');
+  assert.equal(last('K = QQ[y] / (y^3 - 2)', 'isirreducible(K[x](x^2 + y))'), 'true');
+});
+
+test('operações em K[x]', () => {
+  assert.equal(last('K = QQ[y] / (y^2 + 1)', 'f = K[x](x^2 + 1)',
+    '(f(gen(K)), diff(f), subs(f, x = y + x), divrem(K[x](x^3), f), xgcd(K[x](x - y), K[x](x + y)))'),
+  '(0, 2*x, x^2 + 2*y*x, (x, -x), (1, 1/2*y, -1/2*y))');
+  assert.equal(last('K = QQ[y] / (y^2 + 1)',
+    '(resultant(K[x](x - y), K[x](x + y)), lift(K[x](y*x^2 + 1/2)), deg(K[x](x^3)), gcd(K[x](x^2 + 1), K[x](x^2 + 2*y*x - 1)))'),
+  '(2*y, x^2*y + 1/2, 3, x + y)');
+  // y ∈ QQ[y] avaliado na raiz: p(r) reduz módulo g.
+  assert.equal(last('K = QQ[y] / (y^2 - 3)', 'p = gen(QQ[y])^3 + 1', 'p(gen(K))'), '3*y + 1');
+});
+
+// Teorema de Kronecker–Kneser (Essay 1.7): f mod g e g mod f têm o mesmo número
+// de fatores, com deg φᵢ / deg ψᵢ = deg f / deg g.
+test('Kronecker–Kneser', () => {
+  const pairs = [['x^2 - 2', 'y^2 - 3'], ['x^2 - 2', 'y^2 - 18'], ['x^3 - 2', 'y^3 - 2'], ['x^3 - 2', 'y^6 + 108'],
+    ['x^4 - 2', 'y^8 + 28*y^4 + 2500'], ['x^4 + 1', 'y^4 - 2'], ['x^6 + 108', 'y^4 - 2']];
+  for (const [f, g] of pairs) {
+    const out = ev(`f = ${f}`, `g = ${g}`, 'swap(p) = subs(p, x = y, y = x)',
+      'a = sort([deg(q, x) | (q, e) ← factor(f, QQ[y] / (g))])',
+      'b = sort([deg(q, x) | (q, e) ← factor(swap(g), QQ[y] / (swap(f)))])',
+      '(len(a) == len(b), sort([q * deg(g, y) | q ← a]) == sort([q * deg(f, x) | q ← b]))');
+    assert.equal(out.at(-1), '(true, true)', `${f}, ${g}: ${out.slice(-3)}`);
+  }
+});
+
+// O algoritmo do caderno (Essay 1.5, com 𝓕(z, t, u)) e o builtin dão a mesma fatoração.
+test('factor(f, K) coincide com o algoritmo de Kronecker do Essay 1.5', () => {
+  const kf = [
+    '(x, y, z, t, u) = gens(QQ[x, y, z, t, u])', 'w = gen(QQ[w])',
+    'char(f, g) = resultant(f, resultant(g, z - t*x - u*y, y), x)',
+    'kfactor(f, g) = let n = deg(g, y), gw = subs(g, y = w), gp = subs(diff(g, y), y = w), inv(k) = xgcd(gw, gp^k)[3](y), monic(F) = F * coeff(F, z, deg(F, z)), phi(F) = let mu = quo(deg(F, z), n), psi = coeff(subs(F, z = x + u*y, t = 1), u, mu*(n - 1)) in rem(psi * inv(mu), g) in [phi(monic(F)) | (F, e) ← factor(char(f, g)), deg(F, z) > 0]',
+  ];
+  for (const [f, g] of [['x^3 - 2', 'y^6 + 108'], ['x^4 - x^2 - 1', 'y^8 - 10*y^6 + 47*y^4 - 110*y^2 + 841'], ['x^4 - 2', 'y^4 - 2']]) {
+    const out = run(new Notebook(), [...kf, `f = ${f}`, `g = ${g}`, 'K = QQ[y] / (g)',
+      'A = sort([str(K[x](p)) | p ← kfactor(f, g)])', 'B = sort([str(q) | (q, e) ← factor(f, K)])', 'A == B']);
+    assert.equal(out.at(-1), 'true', `${f} mod ${g}: ${out.slice(-3)}`);
+  }
+});

@@ -4,7 +4,7 @@
 // Estruturas: {t:'int'|'rat'|'ball'|'cplx'|'gf'|'poly'|'mat'|'list'|'tuple'|
 //   'mpoly'|'factored'|'str'|'bool'|'fn'|'ring'|'unit'|'graphics'|'widget'|'more', ...}
 
-import { Elem, Ring, ZZ, QQ, RR, CC, ZmodRing, FiniteField, PolyRing, MPolyRing, MatSpace, Poly, flint, equal } from './rings.js';
+import { Elem, Ring, ZZ, QQ, RR, CC, ZmodRing, FiniteField, NumberField, PolyRing, MPolyRing, MatSpace, Poly, flint, equal } from './rings.js';
 import { Tuple, Func, Factored, Graphic, Widget, asGraphic } from './values.js';
 
 const MAX_ITEMS = 500;
@@ -103,6 +103,8 @@ function showElem(x, opts) {
     const p = R.opTo(Poly(ZZ, R.v), 'fq_to_poly', x);
     return { t: 'gf', poly: showElem(p, opts), s: toText(showElem(p, opts)) };
   }
+  // Corpo de números: o representante reduzido, polinômio na variável de g.
+  if (R instanceof NumberField) return showElem(R.toPoly(x), opts);
   if (R instanceof PolyRing) {
     const n = R.len(x);
     const terms = [];
@@ -143,6 +145,7 @@ function isExactZero(c) {
   if (R === CC) return CC.op('acb_is_zero', c) !== 0;
   if (R instanceof ZmodRing) return ZZ.isZero(c);
   if (R instanceof FiniteField) return R.op('fq_is_zero', c) !== 0;
+  if (R instanceof NumberField) return R.isZero(c);
   return false;
 }
 
@@ -164,6 +167,19 @@ function isCompound(d) {
   return (d.t === 'cplx' && !d.imZero && !(d.re.mid === '0' && !d.re.rad)) || (d.t === 'ball' && !!d.rad) ||
     (d.t === 'rat' && false);
 }
+
+// Coeficiente que é um monômio (elemento de corpo de números em K[x], por
+// exemplo): sem parênteses, com o sinal levado para fora.
+function splitSign(c) {
+  if ((c.t === 'poly' || c.t === 'mpoly') && c.terms.length === 1) {
+    const [n, ic] = splitSign(c.terms[0].c);
+    return [n, { ...c, terms: [{ ...c.terms[0], c: ic }] }];
+  }
+  if (c.t === 'int' && c.s.startsWith('-')) return [true, { ...c, s: c.s.slice(1) }];
+  if (c.t === 'rat' && c.num.startsWith('-')) return [true, { ...c, num: c.num.slice(1) }];
+  return [false, c];
+}
+const isMonomial = (c) => (c.t === 'poly' || c.t === 'mpoly') && c.terms.length === 1;
 
 function coeffText(d) {
   const s = toText(d);
@@ -190,7 +206,11 @@ export function toText(d) {
       d.terms.forEach(({ c, e, m }, k) => {
         let cs = coeffText(c);
         let neg = false;
-        if (cs.startsWith('-') && !isCompound(c)) {
+        if (isMonomial(c)) {
+          let cc;
+          [neg, cc] = splitSign(c);
+          cs = toText(cc);
+        } else if (cs.startsWith('-') && !isCompound(c)) {
           neg = true;
           cs = cs.slice(1);
         }

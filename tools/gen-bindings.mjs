@@ -18,12 +18,12 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HANDLE = new Set([
   'fmpz', 'zmod', 'fmpq', 'arb', 'acb', 'fmpz_poly', 'fmpq_poly', 'arb_poly',
   'acb_poly', 'zmod_poly', 'fq', 'fq_poly', 'fmpz_mat', 'fmpq_mat', 'arb_mat',
-  'acb_mat', 'zmod_mat', 'fq_mat', 'fmpz_mpoly', 'fmpq_mpoly', 'zmod_mpoly',
+  'acb_mat', 'zmod_mat', 'fq_mat', 'fmpz_mpoly', 'fmpq_mpoly', 'zmod_mpoly', 'nf', 'nf_poly',
 ]);
 const MAT = new Set(['fmpz_mat', 'fmpq_mat', 'arb_mat', 'acb_mat', 'zmod_mat', 'fq_mat']);
-const CTX = new Set(['modctx', 'fqctx', 'mctx']);
+const CTX = new Set(['modctx', 'fqctx', 'mctx', 'nfctx']);
 const SCALAR_RET = { int: 'int', si: 'slong', ui: 'ulong', d: 'double' };
-const SCALAR_ARG = { prec: 'slong', si: 'slong', ui: 'ulong', str: 'const char *', modctx: 'const void *', fqctx: 'const void *', mctx: 'const void *', d: 'double' };
+const SCALAR_ARG = { prec: 'slong', si: 'slong', ui: 'ulong', str: 'const char *', modctx: 'const void *', fqctx: 'const void *', mctx: 'const void *', nfctx: 'const void *', d: 'double' };
 
 function parseLine(line, lineno) {
   const [main, check] = line.split('!').map((s) => s?.trim());

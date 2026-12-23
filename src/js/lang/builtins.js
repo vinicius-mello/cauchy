@@ -2,7 +2,7 @@
 // polinômios, matrizes, corpos finitos, listas, gráficos e widgets.
 
 import {
-  Elem, Ring, ZZ, QQ, RR, CC, ZmodRing, FiniteField, PolyRing, MPolyRing, MatSpace,
+  Elem, Ring, ZZ, QQ, RR, CC, ZmodRing, FiniteField, NumberField, NumberFieldOf, PolyRing, MPolyRing, MatSpace,
   Zmod, GF, Poly, MPoly, Mat, flint, commonRing, coerce, isScalarRing, finiteOr,
   add, sub, mul, div, neg, pow, compare, equal, divrem, mdivrem, inv, matInv, floor, ceil, sign, isZero, unionValues,
 } from '../runtime/rings.js';
@@ -13,7 +13,7 @@ import { zeroSet } from '../runtime/implicit.js';
 import { showText } from '../runtime/show.js';
 import {
   Env, callValue, toInt, toBool, int, iterable, range, index, valuesEqual, typeName,
-  matrixFromRows, setRingCall, setEvalPoly, setToStr, currentContext, binop,
+  matrixFromRows, setRingCall, setEvalPoly, setQuotient, setToStr, currentContext, binop,
 } from './eval.js';
 
 export const DOCS = new Map();
@@ -138,12 +138,12 @@ export function makeGlobals() {
       return R.gen(i - 1);
     }
     if (R instanceof PolyRing) return R.gen();
-    if (R instanceof FiniteField) return R.gen();
-    fail('gen espera um anel de polinômios ou corpo finito');
-  }, 'gen(R): gerador de R[x] ou de GF(q); gen(R, k): k-ésima variável de R[x, y, ...]');
+    if (R instanceof FiniteField || R instanceof NumberField) return R.gen();
+    fail('gen espera um anel de polinômios, corpo finito ou corpo de números');
+  }, 'gen(R): gerador de R[x], de GF(q) ou de QQ[y] / (g); gen(R, k): k-ésima variável de R[x, y, ...]');
   def('gens', 1, ([R]) => {
     if (R instanceof MPolyRing) return new Tuple(R.gens());
-    if (R instanceof PolyRing || R instanceof FiniteField) return new Tuple([R.gen()]);
+    if (R instanceof PolyRing || R instanceof FiniteField || R instanceof NumberField) return new Tuple([R.gen()]);
     fail('gens espera um anel de polinômios ou corpo finito');
   }, 'gens(R): tupla com as variáveis de R[x, y, ...]');
   def('ring', 1, ([x]) => elem(x).ring, 'ring(x): anel ao qual x pertence');
@@ -172,11 +172,14 @@ export function makeGlobals() {
       const P = Poly(ZZ, 'x');
       return P.wrap(flint().raw('fqctx_modulus', R.ctx));
     }
-    fail('modulus espera Z/nZ ou GF(q)');
-  }, 'modulus(R): n de Z/nZ ou polinômio de definição de GF(q)');
+    if (R instanceof NumberField) return R.modulus();
+    fail('modulus espera Z/nZ, GF(q) ou QQ[y] / (g)');
+  }, 'modulus(R): n de Z/nZ, polinômio de definição de GF(q) ou g de QQ[y] / (g)');
   def('lift', 1, ([x]) => {
     if (x instanceof Elem && x.ring instanceof ZmodRing) return x.ring.lift(x);
     if (x instanceof Elem && x.ring instanceof FiniteField) return x.ring.opTo(Poly(ZZ, 'x'), 'fq_to_poly', x);
+    if (x instanceof Elem && x.ring instanceof NumberField) return x.ring.toPoly(x);
+    if (x instanceof Elem && x.ring instanceof PolyRing && x.ring.base instanceof NumberField) return liftNfPoly(x);
     if (x instanceof Elem && x.ring instanceof PolyRing && x.ring.base instanceof ZmodRing) {
       return x.ring.opTo(Poly(ZZ, x.ring.v), 'zmod_poly_lift', x);
     }
@@ -187,7 +190,7 @@ export function makeGlobals() {
     if (x instanceof Elem && x.ring instanceof MatSpace && x.ring.base instanceof ZmodRing) {
       return Mat(ZZ).fromRows(x.ring.rows(x).map((r) => r.map((e) => x.ring.base.lift(e))));
     }
-    fail('lift espera elemento de Z/nZ, GF(q) ou polinômio/matriz sobre Z/nZ');
+    fail('lift espera elemento de Z/nZ, GF(q), QQ[y] / (g) ou polinômio/matriz sobre Z/nZ');
   }, 'lift(x): representante inteiro (ou polinomial)');
 
   // --------------------------------------------------------- aritmética
@@ -282,8 +285,12 @@ export function makeGlobals() {
     return r;
   };
 
-  def('factor', 1, ([x]) => {
+  def('factor', null, ([x, K]) => {
     elem(x);
+    if (K !== undefined) {
+      if (!(K instanceof NumberField)) fail('factor(f, K): K deve ser um corpo de números QQ[y] / (g)');
+      x = toNfPoly(x, K);
+    }
     const R = x.ring;
     if (R === ZZ) {
       const f = intFactor(x);
@@ -299,7 +306,7 @@ export function makeGlobals() {
     if (R instanceof PolyRing) return polyFactor(x);
     if (R instanceof MPolyRing) return mpolyFactor(x);
     fail(`factor não suportado em ${R}`);
-  }, 'factor(x): fatoração de inteiro, racional ou polinômio');
+  }, 'factor(x): fatoração de inteiro, racional ou polinômio; factor(f, K): fatoração de f sobre o corpo de números K');
 
   const polyFactor = (p) => {
     const R = p.ring;
@@ -310,6 +317,7 @@ export function makeGlobals() {
       case 'fmpq_poly': fn = 'fmpq_poly_factor'; unitRing = QQ; break;
       case 'zmod_poly': fn = 'zmod_poly_factor'; unitRing = R.base; break;
       case 'fq_poly': fn = 'fq_poly_factor'; unitRing = R.base; break;
+      case 'nf_poly': fn = 'factor_nf_poly'; unitRing = R.base; break;
       default: fail(`factor não suportado em ${R}`);
     }
     const v = F.vec(F.raw(fn, p.ptr, R.ctx));
@@ -394,9 +402,10 @@ export function makeGlobals() {
         b = poly(coerce(b, R), 'b');
         R = commonRing(a.ring, b.ring);
       }
+      if (R instanceof NumberField) fail('xgcd: use polinômios em K[x]');
       if (R.base === ZZ) R = Poly(QQ, R.v);
       if (R.base instanceof ZmodRing && !R.base.prime) fail('xgcd em Z/nZ[x] requer n primo');
-      if (!['fmpq_poly', 'zmod_poly', 'fq_poly'].includes(R.tag)) fail(`xgcd não suportado em ${R}`);
+      if (!['fmpq_poly', 'zmod_poly', 'fq_poly', 'nf_poly'].includes(R.tag)) fail(`xgcd não suportado em ${R}`);
       return new Tuple(F.vec(F.raw(`xgcd_${R.tag}`, coerce(a, R).ptr, coerce(b, R).ptr, R.ctx)).map((q) => R.wrap(q)));
     }
     return new Tuple(F.vec(F.raw('fmpz_xgcd', zz(a).ptr, zz(b).ptr)).map((q) => ZZ.wrap(q)));
@@ -1013,6 +1022,7 @@ export function makeGlobals() {
   const monoOf = (R, { c, e }) => (R instanceof MPolyRing ? R.fromTerms([{ c, e }]) :
     R.fromCoeffs([...new Array(e[0]).fill(R.base.zero()), c]));
   def('deg', null, ([p, x]) => {
+    if (p instanceof NumberField) return int(p.n);
     if (p instanceof Elem && isScalarRing(p.ring)) return int(isZero(p) ? -1 : 0);
     if (x !== undefined) {
       const v = varName(x);
@@ -1026,7 +1036,7 @@ export function makeGlobals() {
     }
     if (isMPoly(p)) return int(p.ring.degree(p));
     return int((p = poly(p)).ring.degree(p));
-  }, 'deg(p): grau total (−1 para o polinômio zero); deg(p, x): grau em x');
+  }, 'deg(p): grau total (−1 para o polinômio zero); deg(p, x): grau em x; deg(K): grau de K = QQ[y] / (g)');
   alias('degree', 'deg');
   def('coeff', null, ([p, a, k]) => {
     if (k !== undefined) {
@@ -1192,7 +1202,8 @@ export function makeGlobals() {
     if (a !== undefined && R.v !== varName(a)) fail(`${varName(a)} não é a variável de ${R}`);
     if (R.base === ZZ) return R.op('fmpz_poly_resultant', coerce(p, R), coerce(q, R));
     if (R.base === QQ) return R.op('fmpq_poly_resultant', coerce(p, R), coerce(q, R));
-    fail('resultant requer polinômios sobre ZZ ou QQ');
+    if (R.base instanceof NumberField) return R.op('nf_poly_resultant', coerce(p, R), coerce(q, R));
+    fail('resultant requer polinômios sobre ZZ, QQ ou um corpo de números');
   }, 'resultant(p, q); resultant(p, q, x): resultante em relação a x');
   def('issquarefree', 1, ([p]) => {
     if (p.ring === ZZ) return toInt(ZZ.op('fmpz_moebius_mu', p)) !== 0;
@@ -1423,6 +1434,17 @@ export function makeGlobals() {
         const P = Poly(CC, R.v);
         return F.vec(F.raw('acb_poly_roots', coerce(p, P).ptr, F.prec)).map((q) => CC.wrap(q));
       }
+      if (R.tag === 'nf_poly') {
+        // Raízes no corpo: os fatores lineares, com multiplicidade.
+        const out = [];
+        for (const t of polyFactor(p)) {
+          const f = t.items[0];
+          if (R.degree(f) !== 1) continue;
+          const r = neg(R.coeff(f, 0));
+          for (let k = toInt(t.items[1]); k > 0; k--) out.push(r);
+        }
+        return out;
+      }
       if (R.tag === 'zmod_poly' || R.tag === 'fq_poly') {
         const v = F.vec(F.raw(`${R.tag}_roots`, p.ptr, R.ctx));
         const out = [];
@@ -1435,7 +1457,7 @@ export function makeGlobals() {
       fail(`roots não suportado em ${R}`);
     };
     return kw.prec ? F.withPrec(toInt(kw.prec), go) : kw.digits ? F.withPrec(Math.ceil(toInt(kw.digits) * 3.33) + 4, go) : go();
-  }, 'roots(p, prec=): raízes (complexas certificadas para ZZ/QQ; no corpo para Z/pZ e GF(q))');
+  }, 'roots(p, prec=): raízes (complexas certificadas para ZZ/QQ; no corpo para Z/pZ, GF(q) e K[x], K = QQ[y] / (g))');
   def('realroots', null, ([p], kw) => {
     const F = flint();
     const R = (p = poly(p)).ring;
@@ -1694,12 +1716,13 @@ export function makeGlobals() {
     return charpolyOf(m, R).ring.coeff(charpolyOf(m, R), 0);
   }, 'det(A): determinante');
   def('trace', 1, ([m]) => {
+    if (m instanceof Elem && m.ring instanceof NumberField) return m.ring.opTo(QQ, 'nf_trace', m);
     const R = square(mat(m)).ring;
     if (R.has('trace')) return R.op(`${R.tag}_trace`, m);
     let t = R.base.zero();
     for (let i = 0; i < R.nrows(m); i++) t = add(t, R.entry(m, i, i));
     return t;
-  }, 'trace(A): traço');
+  }, 'trace(A): traço; trace(a): traço de a ∈ QQ[y] / (g)');
   def('rank', 1, ([m]) => {
     const R = mat(m).ring;
     if (R.has('rank')) return int(R.op(`${R.tag}_rank`, m));
@@ -1710,17 +1733,22 @@ export function makeGlobals() {
     return R.opTo(Poly(R.base, v), `${R.tag}_charpoly`, m);
   };
   def('charpoly', null, ([m, v]) => {
+    if (m instanceof Elem && m.ring instanceof NumberField) m = m.ring.repMat(m);
     const R = square(mat(m)).ring;
-    let p = charpolyOf(m, R);
-    if (v instanceof Elem && v.ring instanceof PolyRing) p = coerce(p, Poly(R.base, v.ring.v));
-    else if (typeof v === 'string') p = coerce(p, Poly(R.base, v));
-    return p;
-  }, 'charpoly(A, var="x"): polinômio característico det(x·I − A)');
-  def('minpoly', 1, ([m]) => {
+    const p = charpolyOf(m, R);
+    const u = v instanceof Elem && v.ring instanceof PolyRing ? v.ring.v : typeof v === 'string' ? v : null;
+    return u ? Poly(p.ring.base, u).fromCoeffs(p.ring.coeffs(p)) : p;
+  }, 'charpoly(A, var="x"): polinômio característico det(x·I − A); charpoly(a) para a ∈ QQ[y] / (g): o da multiplicação por a');
+  def('minpoly', null, ([m, v]) => {
+    if (m instanceof Elem && m.ring instanceof NumberField) {
+      const p = Mat(QQ).opTo(Poly(QQ, 'x'), 'fmpq_mat_minpoly', m.ring.repMat(m));
+      const u = v instanceof Elem && v.ring instanceof PolyRing ? v.ring.v : typeof v === 'string' ? v : null;
+      return u ? Poly(QQ, u).fromCoeffs(p.ring.coeffs(p)) : p;
+    }
     const R = square(mat(m)).ring;
     if (!R.has('minpoly')) fail(`minpoly não suportado em ${R}`);
     return R.opTo(Poly(R.base, 'x'), `${R.tag}_minpoly`, m);
-  }, 'minpoly(A): polinômio mínimo');
+  }, 'minpoly(A): polinômio mínimo; minpoly(a, var="x") para a ∈ QQ[y] / (g)');
   def('inverse', 1, ([m]) => matInv(mat(m)), 'inverse(A): inversa');
   def('solve', 2, ([A, b]) => {
     mat(A);
@@ -1815,10 +1843,11 @@ export function makeGlobals() {
   def('fqtrace', 1, ([a]) => a.ring.opTo(ZZ, 'fq_trace', a), 'fqtrace(a): traço absoluto');
   def('norm', 1, ([a]) => {
     if (a instanceof Elem && a.ring instanceof FiniteField) return a.ring.opTo(ZZ, 'fq_norm', a);
+    if (a instanceof Elem && a.ring instanceof NumberField) return a.ring.opTo(QQ, 'nf_norm', a);
     if (Array.isArray(a)) return env.lookup('sqrt').impl([env.lookup('dot').impl([a, a])]);
     if (a instanceof Tuple) return tupleNorm(a);
     return mul(a, env.lookup('conj').impl([a]));
-  }, 'norm(a): norma (corpo finito), norma euclidiana (vetor ou tupla)');
+  }, 'norm(a): norma (corpo finito ou QQ[y] / (g)), norma euclidiana (vetor ou tupla)');
   def('isgenerator', 1, ([a]) => {
     const R = a.ring;
     if (!(R instanceof FiniteField)) fail('isgenerator espera elemento de GF(q)');
@@ -2021,11 +2050,11 @@ export function makeGlobals() {
       case 'fmpq': return QQ;
       case 'arb': return RR;
       case 'acb': return CC;
-      case 'zmod': case 'fq':
-        if (!base) fail(`${tag} requer um anel Zmod(n)/GF(q) como argumento`);
+      case 'zmod': case 'fq': case 'nf':
+        if (!base) fail(`${tag} requer um anel Zmod(n)/GF(q)/QQ[y] / (g) como argumento`);
         return base;
     }
-    const m = /^(fmpz|fmpq|arb|acb|zmod|fq)_(poly|mat)$/.exec(tag);
+    const m = /^(fmpz|fmpq|arb|acb|zmod|fq|nf)_(poly|mat)$/.exec(tag);
     if (!m) fail(`tipo FLINT desconhecido: ${tag}`);
     const b = tagRing(m[1], base, v);
     return m[2] === 'poly' ? Poly(b, v) : Mat(b);
@@ -2043,10 +2072,10 @@ export function makeGlobals() {
     for (const a of rest) {
       if (a instanceof MPolyRing) mring ??= a;
       if (a instanceof Elem && a.ring instanceof MPolyRing) mring ??= a.ring;
-      if (a instanceof ZmodRing || a instanceof FiniteField) base ??= a;
+      if (a instanceof ZmodRing || a instanceof FiniteField || a instanceof NumberField) base ??= a;
       if (a instanceof Elem) {
         const B = a.ring.base ?? a.ring;
-        if (B instanceof ZmodRing || B instanceof FiniteField) base ??= B;
+        if (B instanceof ZmodRing || B instanceof FiniteField || B instanceof NumberField) base ??= B;
         if (a.ring instanceof PolyRing) v = a.ring.v;
       }
     }
@@ -2054,9 +2083,9 @@ export function makeGlobals() {
     let k = 0;
     for (const t of types) {
       if (t === 'prec') continue;
-      if (t === 'modctx' || t === 'fqctx') {
+      if (t === 'modctx' || t === 'fqctx' || t === 'nfctx') {
         if (rest[k] instanceof Ring) k++;
-        if (!base) fail(`${name} requer um anel Zmod(n)/GF(q) como argumento`);
+        if (!base) fail(`${name} requer um anel Zmod(n)/GF(q)/QQ[y] / (g) como argumento`);
         continue;
       }
       if (t === 'mctx') {
@@ -2786,6 +2815,8 @@ function ringCall(R, args, kw) {
     return x.map((v) => ringCall(R, [v], kw));
   }
   if (!(x instanceof Elem)) fail(`não é possível converter ${typeName(x)} em ${R}`);
+  if (R instanceof NumberField) return toNf(x, R);
+  if (R instanceof PolyRing && R.base instanceof NumberField) return coerce(x, R);
   if (R === ZZ) {
     if (x.ring === QQ) {
       if (ZZ.toStr(QQ.den(x)) !== '1') fail('racional não inteiro');
@@ -2922,10 +2953,81 @@ function evalPoly(p, x) {
     case 'acb_poly': return P.opTo(CC, 'acb_poly_evaluate', pc, xc);
     case 'zmod_poly': return P.opTo(B, 'zmod_poly_evaluate', pc, xc);
     case 'fq_poly': return P.opTo(B, 'fq_poly_evaluate', pc, xc);
+    case 'nf_poly': return P.opTo(B, 'nf_poly_evaluate', pc, xc);
   }
   fail(`avaliação não suportada em ${P}`);
 }
 
+// ------------------------------------------------- corpos de números QQ[y] / (g)
+
+// QQ[y] / (g): g irredutível em QQ[y] (g pode vir de QQ[x, y] se só usa y).
+function quotient(R, g) {
+  if (!(R instanceof PolyRing) || (R.base !== ZZ && R.base !== QQ)) fail('use QQ[y] / (g), com g ∈ QQ[y] irredutível');
+  const v = R.v;
+  const P = Poly(QQ, v);
+  let q = g;
+  if (q.ring instanceof MPolyRing) {
+    const used = q.ring.usedVars(q).map((i) => q.ring.vars[i]);
+    if (used.some((u) => u !== v)) fail(`QQ[${v}] / (g): g deve ser um polinômio em ${v}`);
+    q = q.ring.base === ZZ || q.ring.base === QQ ? univariateIn(q, v) : q;
+  }
+  if (!(q.ring === ZZ || q.ring === QQ || (q.ring instanceof PolyRing && q.ring.v === v && (q.ring.base === ZZ || q.ring.base === QQ)))) {
+    fail(`QQ[${v}] / (g): g deve ser um polinômio em ${v} com coeficientes racionais`);
+  }
+  q = coerce(q, P);
+  if (P.degree(q) < 1) fail(`QQ[${v}] / (g): g deve ter grau ≥ 1`);
+  const fac = flint().vec(flint().raw('fmpq_poly_factor', q.ptr));
+  QQ.wrap(fac[0]);
+  const parts = [];
+  for (let i = 1; i < fac.length; i += 2) parts.push([P.wrap(fac[i]), ZZ.wrap(fac[i + 1])]);
+  if (parts.length !== 1 || toInt(parts[0][1]) !== 1) {
+    fail(`QQ[${v}] / (g) requer g irredutível; ${showText(q)} = ${parts.map(([f, e]) => `(${showText(f)})${toInt(e) > 1 ? `^${toInt(e)}` : ''}`).join('*')}`);
+  }
+  return NumberFieldOf(q, v, showText(q));
+}
+
+// Polinômio em várias variáveis que só usa v, como elemento de R[v].
+function univariateIn(p, v) {
+  const R = p.ring;
+  const j = R.index(v);
+  const cs = [];
+  for (const { c, e } of R.terms(p)) cs[j < 0 ? 0 : e[j]] = c;
+  for (let i = 0; i < cs.length; i++) cs[i] ??= R.base.zero();
+  return Poly(R.base, v).fromCoeffs(cs);
+}
+
+function toNf(x, K) {
+  if (x.ring === K) return x;
+  if (!K.accepts(x.ring)) fail(`não é possível converter ${x.ring} em ${K}`);
+  return K.coerce(x);
+}
+
+// f com coeficientes racionais, nas variáveis x e y (a de K), como elemento de K[x].
+function toNfPoly(f, K) {
+  if (f.ring instanceof PolyRing && f.ring.base === K) return f;
+  const R = f.ring;
+  const vars = R instanceof MPolyRing ? R.usedVars(f).map((i) => R.vars[i]) : R instanceof PolyRing ? [R.v] : [];
+  const others = vars.filter((u) => u !== K.v);
+  if (others.length > 1) fail(`factor(f, K): f deve ter uma só variável além de ${K.v} (usa ${others.join(', ')})`);
+  const x = others[0] ?? (R instanceof PolyRing && R.v !== K.v ? R.v : 'x');
+  return coerce(f, Poly(K, x));
+}
+
+// Polinômio em K[x] com os coeficientes levantados a QQ[y]: elemento de QQ[x, y].
+function liftNfPoly(p) {
+  const R = p.ring, K = R.base;
+  const S = MPoly(QQ, [R.v, K.v]);
+  const terms = [];
+  R.coeffs(p).forEach((c, i) => {
+    K.toPoly(c).ring.coeffs(K.toPoly(c)).forEach((q, j) => {
+      if (!isZero(q)) terms.push({ c: q, e: [i, j] });
+    });
+  });
+  terms.sort((a, b) => b.e[0] - a.e[0] || b.e[1] - a.e[1]);
+  return S.fromTerms(terms);
+}
+
 setRingCall(ringCall);
 setEvalPoly(evalPoly);
+setQuotient(quotient);
 setToStr((v) => showText(v));

@@ -316,6 +316,22 @@ const RULES = [
   [/^resolution deve estar entre (\d+) e (\d+)$/, 'resolution must be between $1 and $2'],
   [/^vars deve ser \[u, v\] com duas variáveis distintas$/, 'vars must be [u, v] with two distinct variables'],
   [/^(fatoração|gcd|resultante|discriminante) falhou$/, (_, x) => `${{ 'fatoração': 'factorization', resultante: 'resultant', discriminante: 'discriminant' }[x] ?? x} failed`],
+  [/^use QQ\[y\] \/ \(g\), com g ∈ QQ\[y\] irredutível$/, 'use QQ[y] / (g), with g ∈ QQ[y] irreducible'],
+  [/^QQ\[(\w+)\] \/ \(g\): g deve ser um polinômio em (\w+)$/, 'QQ[$1] / (g): g must be a polynomial in $2'],
+  [/^QQ\[(\w+)\] \/ \(g\): g deve ser um polinômio em (\w+) com coeficientes racionais$/, 'QQ[$1] / (g): g must be a polynomial in $2 with rational coefficients'],
+  [/^QQ\[(\w+)\] \/ \(g\): g deve ter grau ≥ 1$/, 'QQ[$1] / (g): g must have degree ≥ 1'],
+  [/^QQ\[(\w+)\] \/ \(g\) requer g irredutível; (.+)$/, 'QQ[$1] / (g) requires g irreducible; $2'],
+  [/^factor\(f, K\): K deve ser um corpo de números QQ\[y\] \/ \(g\)$/, 'factor(f, K): K must be a number field QQ[y] / (g)'],
+  [/^factor\(f, K\): f deve ter uma só variável além de (\w+) \(usa (.+)\)$/, 'factor(f, K): f must have a single variable besides $1 (uses $2)'],
+  [/^xgcd: use polinômios em K\[x\]$/, 'xgcd: use polynomials in K[x]'],
+  [/^corpos diferentes: (.+) e (.+)$/, 'different fields: $1 and $2'],
+  [/^polinômios em várias variáveis sobre (.+) não são suportados$/, 'multivariate polynomials over $1 are not supported'],
+  [/^resultant requer polinômios sobre ZZ, QQ ou um corpo de números$/, 'resultant requires polynomials over ZZ, QQ or a number field'],
+  [/^o polinômio de definição deve ter grau ≥ 1$/, 'the defining polynomial must have degree ≥ 1'],
+  [/^operação não suportada em K\[x\]$/, 'operation not supported in K[x]'],
+  [/^falha no cálculo da norma$/, 'norm computation failed'],
+  [/^fatoração em K\[x\]: não encontrei deslocamento com norma livre de quadrados$/, 'factorization in K[x]: no shift with squarefree norm found'],
+  [/^o polinômio zero não tem coeficiente líder$/, 'the zero polynomial has no leading coefficient'],
   [/^divisão por zero$/, 'division by zero'],
   [/^(.+) espera (\d+) argumentos?, recebeu (\d+)$/, (_, f, n, m) => `${w(f)} expects ${n} argument${n === '1' ? '' : 's'}, got ${m}`],
   [/^(.+) espera mais argumentos: (.+)$/, '$1 expects more arguments: $2'],
@@ -373,9 +389,12 @@ const RULES = [
   [/^definição fora de lugar$/, 'definition out of place'],
   [/^(.+) espera (.+)$/, (_, f, x) => `${f} expects ${x
     .replace('um anel de polinômios ou de matrizes', 'a polynomial or matrix ring')
+    .replace('um anel de polinômios, corpo finito ou corpo de números', 'a polynomial ring, finite field or number field')
     .replace('um anel de polinômios ou corpo finito', 'a polynomial ring or finite field')
     .replace('um polinômio ou anel de polinômios', 'a polynomial or polynomial ring')
+    .replace('elemento de Z/nZ, GF(q), QQ[y] / (g) ou polinômio/matriz sobre Z/nZ', 'an element of Z/nZ, GF(q), QQ[y] / (g) or a polynomial/matrix over Z/nZ')
     .replace('elemento de Z/nZ, GF(q) ou polinômio/matriz sobre Z/nZ', 'an element of Z/nZ, GF(q) or a polynomial/matrix over Z/nZ')
+    .replace('Z/nZ, GF(q) ou QQ[y] / (g)', 'Z/nZ, GF(q) or QQ[y] / (g)')
     .replace('elemento de GF(q)', 'an element of GF(q)')
     .replace('um corpo finito, Z/nZ ou elemento', 'a finite field, Z/nZ or element')
     .replace('Z/nZ ou GF(q)', 'Z/nZ or GF(q)')
@@ -415,6 +434,7 @@ const RULES = [
   [/^reduce de lista vazia sem valor inicial$/, 'reduce of an empty list without an initial value'],
   [/^matrizes sobre (.+) não são suportadas$/, 'matrices over $1 are not supported'],
   [/^polinômios sobre (.+) não são suportados$/, 'polynomials over $1 are not supported'],
+  [/^não é possível converter (.+) em (.+): o polinômio usa variáveis além de (.+)$/, (_, a, b, c) => `cannot convert ${a} to ${b}: the polynomial uses variables other than ${c.replace(' e ', ' and ')}`],
   [/^não é possível converter (.+) em (.+)$/, (_, a, b) => `cannot convert ${w(a)} to ${b}`],
   [/^não há anel comum para (.+) e (.+)$/, 'no common ring for $1 and $2'],
   [/^não há primo menor$/, 'there is no smaller prime'],
@@ -481,7 +501,7 @@ const RULES = [
   [/^transform não se aplica a retas infinitas \(use segment\)$/, 'transform does not apply to infinite lines (use segment)'],
   [/^função FLINT desconhecida: (.+)$/, 'unknown FLINT function: $1'],
   [/^tipo FLINT desconhecido: (.+)$/, 'unknown FLINT type: $1'],
-  [/^(.+) requer um anel Zmod\(n\)\/GF\(q\) como argumento$/, '$1 requires a Zmod(n)/GF(q) ring as an argument'],
+  [/^(.+) requer um anel Zmod\(n\)\/GF\(q\)\/QQ\[y\] \/ \(g\) como argumento$/, '$1 requires a Zmod(n)/GF(q)/QQ[y] / (g) ring as an argument'],
   [/^(.+) não (?:suportad[oa]|definid[oa]) em (.+)$/, (_, f, r) => `${f.replace(/^(potência|divisão|avaliação|inversa|inverso|integral)$/, (m) => ({ 'potência': 'power', 'divisão': 'division', 'avaliação': 'evaluation', inversa: 'inverse', inverso: 'inverse', integral: 'integral' })[m])} not supported in ${r}`],
   [/^avaliação interrompida$/, 'evaluation interrupted'],
   [/^depende de célula interrompida$/, 'depends on an interrupted cell'],

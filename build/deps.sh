@@ -43,6 +43,23 @@ fetch "mpfr-$MPFR_VER" "https://ftpmirror.gnu.org/mpfr/mpfr-$MPFR_VER.tar.xz" \
   "https://www.mpfr.org/mpfr-$MPFR_VER/mpfr-$MPFR_VER.tar.xz"
 fetch "flint-$FLINT_VER" "https://github.com/flintlib/flint/releases/download/v$FLINT_VER/flint-$FLINT_VER.tar.xz"
 
+# Correções locais (build/patches/<pacote>-*.patch), aplicadas uma vez.
+apply_patches() { # dir prefixo
+  local dir="$1" pre="$2" p
+  for p in "$ROOT/patches/$pre"-*.patch; do
+    [ -e "$p" ] || continue
+    local mark="$SRC/$dir/.applied-$(basename "$p")"
+    [ -f "$mark" ] && continue
+    patch -d "$SRC/$dir" -p1 < "$p"
+    touch "$mark"
+    rm -f "$PREFIX/lib/lib$pre.a"
+  done
+}
+# flint-nfloat-set-shallow: nfloat registra funções int como SET_SHALLOW (void);
+# em wasm a chamada indireta aborta ("function signature mismatch") no LLL de
+# fmpz_poly_factor_van_hoeij.
+apply_patches "flint-$FLINT_VER" flint
+
 export CFLAGS="-O3"
 
 if [ ! -f "$PREFIX/lib/libgmp.a" ]; then

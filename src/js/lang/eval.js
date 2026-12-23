@@ -370,6 +370,8 @@ export function binop(op, l, r) {
   }
   if (l instanceof Tuple || r instanceof Tuple) return tupleOp(op, l, r);
   if (Array.isArray(l) || Array.isArray(r)) return listOp(op, l, r);
+  // QQ[y] / (g): corpo de números (anel quociente por g irredutível).
+  if (op === '/' && l instanceof Ring && r instanceof Elem) return quotientImpl(l, r);
   if (!(l instanceof Elem) || !(r instanceof Elem)) {
     fail(`operador ${op} não se aplica a ${typeName(l)} e ${typeName(r)}`);
   }
@@ -497,6 +499,8 @@ export function callValue(fn, args, kwargs = {}) {
 }
 
 let ringCallImpl = null;
+let quotientImpl = null;
+export function setQuotient(f) { quotientImpl = f; }
 let evalPolyImpl = null;
 export function setRingCall(f) { ringCallImpl = f; }
 export function setEvalPoly(f) { evalPolyImpl = f; }
