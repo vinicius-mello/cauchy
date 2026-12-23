@@ -87,6 +87,7 @@ select { background: var(--paper); border: 1px solid var(--line); border-radius:
   border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: .02em; }
+.brand .bb { font-family: var(--math); font-weight: 400; font-size: 1.15em; line-height: 1; }
 .logo { font-family: var(--math); font-style: italic; font-size: 22px; color: var(--accent); line-height: 1; }
 .title {
   flex: 1 1 160px; min-width: 120px;
