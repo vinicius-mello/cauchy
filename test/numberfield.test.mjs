@@ -22,6 +22,10 @@ test('aritmética em QQ[y] / (g)', () => {
   assert.equal(last('gen(QQ[y] / (2*y^2 + 1))^2'), '-1/2');
   assert.equal(last('(charpoly([1, 2; 3, 4], "t"), charpoly(1 + gen(QQ[y] / (y^2 - 3)), "t"))'), '(t^2 - 5*t - 2, t^2 - 2*t - 2)');
   assert.equal(last('K = QQ[y] / (y^4 + 1)', '(minpoly(gen(K)^2, "t"), lift(gen(K)^6))'), '(t^2 + 1, -y^2)');
+  // f(a·x + c) com a ≠ ±1 em K[x]: gr_poly_compose consulta CTX_HAS_REAL_PREC
+  // (abortava em wasm sem o patch flint-ctx-predicates).
+  assert.equal(last('K = QQ[y] / (y^3 - 54)', 'X = gen(K[x])', 'f = QQ[x](x^3 - 2)', '(f(2*X), f(gen(K) - 2*X))'),
+    '(8*x^3 - 2, -8*x^3 + 12*y*x^2 - 6*y^2*x + 52)');
 });
 
 test('fatoração sobre o corpo de raízes: exemplos de Edwards (Essays 1.2, 1.5)', () => {
@@ -125,6 +129,19 @@ test('galoisgroup: o discriminante e A₄ (Edwards 2.1)', () => {
 });
 
 // Método numérico-simbólico (Lagrange e Galois), com certificado exato.
+test('compositum: uma raiz de cada polinômio', () => {
+  assert.equal(last('(K, a, b) = compositum(x^3 - 2, x^2 - 5)', '(K, a^3, b^2, (1 + a + b) * (1/(1 + a + b)))'),
+    '(QQ[y] / (y^6 - 15*y^4 - 4*y^3 + 75*y^2 - 60*y - 121), 2, 5, 1)');
+  // Raiz já no corpo: ele não cresce.
+  assert.equal(last('compositum(x^2 - 2, x^2 - 8)'), '(QQ[y] / (y^2 - 2), y, 2*y)');
+  assert.equal(last('compositum(x^3 - 2, x^3 - 2)'), '(QQ[y] / (y^3 - 2), y, y)');
+  assert.equal(last('compositum(2*x^2 - 1)'), '(QQ[y] / (y^2 - 2), 1/2*y)');
+  assert.equal(last('(L, c, d, e) = compositum(x^2 - 2, x^2 - 3, x^2 - 5)', '(deg(L), c^2, d^2, e^2)'), '(8, 2, 3, 5)');
+  // Grau 6 e não 12: só uma raiz de x³ − 2; o corpo de decomposição tem grau 12.
+  assert.equal(last('(deg(compositum(x^3 - 2, x^2 - 5)[1]), deg(splitfield((x^3 - 2)*(x^2 - 5))[1]))'), '(6, 12)');
+  assert.equal(last('compositum(x^2 + 1, var = "i")[1]'), 'QQ[i] / (i^2 + 1)');
+});
+
 test('splitfield e galoisgroup com method = "numeric"', () => {
   const cases = [['x^3 - 3*x - 1', 3], ['x^3 - 2', 6], ['x^4 + 1', 4], ['x^4 - 10*x^2 + 1', 4], ['x^5 - 1', 4],
     ['x^4 - 2', 8], ['x^4 - x^2 - 1', 8], ['x^4 + 3*x^2 + 7*x + 4', 12], ['x^5 - 2', 20], ['x^4 + x + 1', 24],

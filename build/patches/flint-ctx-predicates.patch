@@ -1,0 +1,13 @@
+--- a/src/gr_generic/generic.c	2026-12-25 14:38:44.249474033 -0300
++++ b/src/gr_generic/generic.c	2026-12-25 14:38:44.288377909 -0300
+@@ -2797,6 +2797,10 @@
+     {GR_METHOD_CTX_IS_REAL_VECTOR_SPACE,            (gr_funcptr) gr_generic_ctx_is_real_vector_space},
+     {GR_METHOD_CTX_IS_COMPLEX_VECTOR_SPACE,         (gr_funcptr) gr_generic_ctx_is_complex_vector_space},
+     {GR_METHOD_CTX_IS_ORDERED_RING,     (gr_funcptr) gr_generic_ctx_predicate},
++    /* Sem estes, o padrão é gr_not_implemented (int(void)); em wasm a chamada
++       como truth_t(ctx) aborta ("function signature mismatch"). */
++    {GR_METHOD_CTX_HAS_REAL_PREC,       (gr_funcptr) gr_generic_ctx_predicate},
++    {GR_METHOD_CTX_IS_MULTIPLICATIVE_GROUP,         (gr_funcptr) gr_generic_ctx_predicate},
+     {GR_METHOD_CTX_IS_APPROX_COMMUTATIVE_RING,      (gr_funcptr) gr_generic_ctx_is_approx_commutative_ring},
+ 
+     /* should be true for most rings */

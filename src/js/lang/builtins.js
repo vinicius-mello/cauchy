@@ -530,6 +530,62 @@ export function makeGlobals() {
     const [K, rs] = splitData(f, varOpt(kw));
     return new Tuple([K, rs]);
   }, 'splitfield(f, var="y", method="kronecker") = (K, raízes): corpo de decomposição K = QQ[y] / (g) de f e as raízes de f em K (method = "numeric": Lagrange e Galois, com certificado exato)');
+  // Corpo gerado por uma raiz de cada fᵢ (irredutível sobre ℚ), pela mesma
+  // construção de Kronecker: com K já construído e as raízes a₁, …, aᵢ₋₁ em K,
+  // fatora fᵢ sobre K e escolhe um fator φ de menor grau. Se φ é linear, a raiz
+  // já está em K; senão θ = β + s·y (β raiz de φ, y o gerador de K) tem
+  // polinômio N = Res_y(g, φ(z − s·y)), irredutível para algum s ≥ 1, e o novo
+  // corpo é K′ = QQ[y] / (N mônico inteiro), com θ = y′/d. O gerador antigo é a
+  // raiz r de g em K′ com φ_r(θ − s·r) = 0 (φ_r: coeficientes de φ com y ↦ r);
+  // as raízes antigas vão para K′ por y ↦ r, e β = θ − s·r.
+  def('compositum', null, (fs, kw) => {
+    const v = varOpt(kw);
+    if (!fs.length) fail('compositum requer ao menos um polinômio');
+    const P = Poly(QQ, v);
+    let K = fieldOf(P.gen());
+    let roots = [];
+    for (const f of fs) {
+      const fq = ratPoly(f, 'compositum');
+      if (fq.ring.v === v) fail(`compositum: a variável de f não pode ser ${v} (use var = "...")`);
+      if (!isIrred(fq)) fail('compositum: cada polinômio deve ser irredutível sobre QQ');
+      const fac = polyFactor(coerce(fq, Poly(K, fq.ring.v))).map((t) => t.items[0]);
+      const phi = fac.reduce((a, q) => (q.ring.degree(q) < a.ring.degree(a) ? q : a));
+      const R = phi.ring;
+      if (R.degree(phi) === 1) {
+        roots.push(div(neg(R.coeff(phi, 0)), R.coeff(phi, 1)));
+        continue;
+      }
+      const n = R.degree(phi) * K.n;
+      let N = null;
+      let s = 1;
+      for (; s < n * n && !N; s++) {
+        const M = P.wrap(flint().raw('nf_poly_norm', phi.ptr, s, K.ctx));
+        if (isIrred(M)) N = M;
+      }
+      s--;
+      if (!N) fail('compositum: nenhum s < n² dá norma irredutível');
+      const lcN = N.ring.coeff(N, N.ring.degree(N));
+      const d = P.coeffs(N).reduce((a, c) => ZZ.op('fmpz_lcm', a, QQ.den(div(c, lcN))), int(1));
+      const K2 = fieldOf(monicIntegral(N));
+      const theta = div(K2.gen(), d);
+      const X = Poly(K2, 'x');
+      const g = K.modulus();
+      const gK2 = X.fromCoeffs(g.ring.coeffs(g).map((c) => coerce(c, K2)));
+      const phiAt = (r) => {
+        const b = sub(theta, mul(int(s), r));
+        let acc = K2.zero();
+        for (let j = R.degree(phi); j >= 0; j--) acc = add(mul(acc, b), evalPoly(K.toPoly(R.coeff(phi, j)), r));
+        return acc;
+      };
+      const r = polyFactor(gK2).map((t) => t.items[0]).filter((q) => X.degree(q) === 1)
+        .map((q) => div(neg(X.coeff(q, 0)), X.coeff(q, 1))).find((c) => isZero(phiAt(c)));
+      if (r === undefined) fail('compositum: gerador antigo não encontrado (erro interno)');
+      roots = roots.map((a) => evalPoly(K.toPoly(a), r));
+      roots.push(sub(theta, mul(int(s), r)));
+      K = K2;
+    }
+    return new Tuple([K, ...roots]);
+  }, 'compositum(f₁, f₂, …, var="y") = (K, a₁, a₂, …): o menor corpo K = QQ[y] / (g) que contém uma raiz aᵢ de cada fᵢ irredutível sobre QQ (construção de Kronecker)');
   // Grupo de Galois pelo atalho das permutações: y = Σ cₖ·rₖ (as raízes geram K),
   // e cada automorfismo leva y em Σ cₖ·r_π(k), com π permutando as raízes de cada
   // fator irredutível de f sobre ℚ; os candidatos que são raízes de g são os

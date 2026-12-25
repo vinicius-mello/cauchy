@@ -58,6 +58,9 @@ apply_patches() { # dir prefixo
 # flint-nfloat-set-shallow: nfloat registra funções int como SET_SHALLOW (void);
 # em wasm a chamada indireta aborta ("function signature mismatch") no LLL de
 # fmpz_poly_factor_van_hoeij.
+# flint-ctx-predicates: CTX_HAS_REAL_PREC e CTX_IS_MULTIPLICATIVE_GROUP não têm
+# padrão genérico e caem em gr_not_implemented (int(void)); em wasm aborta, p.ex.
+# em gr_poly_compose com f(2*x) sobre QQ[y]/(g).
 apply_patches "flint-$FLINT_VER" flint
 
 export CFLAGS="-O3"
